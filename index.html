@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Genos2 Sheet">
-  <title>Genos2 Pro-Notenpult & Sheet Manager v15.8</title>
+  <title>Genos2 Pro-Notenpult & Sheet Manager v15.9</title>
   <!-- Thư viện PDF.js chuẩn để hiển thị PDF sắc nét -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase JS SDK v2 để đồng bộ Setlist & PDF/JPG qua Cloud -->
@@ -565,6 +565,11 @@
         <button type="button" class="icon-btn" style="padding:2px 6px; font-size:0.72em; min-height:24px;" onclick="clearSongFilter()">Xóa lọc</button>
       </div>
     </div>
+    <div class="filter-pills" id="search-scope-pills" style="margin-bottom:6px;">
+      <button type="button" class="filter-pill active" data-scope="current" onclick="setSearchScope('current')" title="Chỉ tìm trong Setlist đang mở">📂 Setlist này</button>
+      <button type="button" class="filter-pill" data-scope="group" onclick="setSearchScope('group')" title="Tìm trong tất cả Setlist thuộc Nhóm đang chọn">🗂 Nhóm này</button>
+      <button type="button" class="filter-pill" data-scope="all" onclick="setSearchScope('all')" title="Tìm toàn bộ bài hát trong mọi Nhóm & Setlist">🌐 Tất cả Setlist</button>
+    </div>
     <input type="text" id="song-search-input" placeholder="Gõ tên file PDF, Điệu (Style), Bank hoặc ghi chú..." oninput="renderSongList()" onkeydown="if(event.key==='Enter'){ event.preventDefault(); openFirstVisibleSong(); }">
     <div class="filter-pills" id="type-filter-pills">
       <button type="button" class="filter-pill active" data-filter="all" onclick="setTypeFilter('all')">Tất cả</button>
@@ -865,12 +870,16 @@
     return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(queryText.trim());
   }
 
-  function openSongOnYouTubeById(songId) {
-    const sl = getCurrentSetlist();
+  function openSongOnYouTubeFromSetlist(setlistId, songId) {
+    const sl = appState.setlists[setlistId] || getCurrentSetlist();
     const song = sl.songs.find(s => s.id === songId);
     if (!song) return;
     const url = buildYouTubeSearchUrl(song);
     window.open(url, '_blank', 'noopener,noreferrer');
+  }
+
+  function openSongOnYouTubeById(songId) {
+    openSongOnYouTubeFromSetlist(appState.currentSetlistId, songId);
   }
 
   function openActiveSongOnYouTube() {
@@ -3071,8 +3080,32 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
   function openFirstVisibleSong() {
     const firstLi = document.querySelector('#song-list li[data-song-id]');
     if (firstLi && firstLi.dataset.songId) {
-      openSong(firstLi.dataset.songId);
+      const targetSlId = firstLi.dataset.setlistId || appState.currentSetlistId;
+      openSongFromAnySetlist(targetSlId, firstLi.dataset.songId);
     }
+  }
+
+  async function openSongFromAnySetlist(targetSetlistId, songId) {
+    if (targetSetlistId && targetSetlistId !== appState.currentSetlistId && appState.setlists[targetSetlistId]) {
+      const targetSl = appState.setlists[targetSetlistId];
+      if (activeSetlistGroupFilter !== '__all__' && targetSl.group && targetSl.group !== activeSetlistGroupFilter) {
+        activeSetlistGroupFilter = '__all__';
+      }
+      appState.currentSetlistId = targetSetlistId;
+      await saveAppState();
+      renderSetlistSelect();
+    }
+    await openSong(songId);
+  }
+
+  let activeSearchScope = 'current'; // 'current' | 'group' | 'all'
+
+  function setSearchScope(scopeKey) {
+    activeSearchScope = scopeKey || 'current';
+    document.querySelectorAll('#search-scope-pills .filter-pill').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.scope === activeSearchScope);
+    });
+    renderSongList();
   }
 
   function setTypeFilter(filterKey) {
@@ -3093,93 +3126,149 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     renderSongList();
   }
 
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[̀-ͯ]/g, '')
+      .replace(/đ/g, 'd');
+  }
+
+  function getTargetSetlistsForSearch() {
+    ensureSetlistGroupsInitialized();
+    const currentSl = getCurrentSetlist();
+    if (activeSearchScope === 'all') {
+      return Object.values(appState.setlists || {});
+    }
+    if (activeSearchScope === 'group') {
+      const targetGroup = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+        ? activeSetlistGroupFilter
+        : (currentSl ? currentSl.group : '');
+      if (!targetGroup) return Object.values(appState.setlists || {});
+      return Object.values(appState.setlists || {}).filter(s => s.group === targetGroup);
+    }
+    return currentSl ? [currentSl] : [];
+  }
+
   function renderSongList() {
     const list = document.getElementById('song-list');
     const sl = getCurrentSetlist();
     const searchInp = document.getElementById('song-search-input');
-    const query = (searchInp ? searchInp.value : '').trim().toLowerCase();
-    const isFiltering = Boolean(query) || activeTypeFilter !== 'all';
+    const rawQuery = (searchInp ? searchInp.value : '').trim();
+    const query = rawQuery.toLowerCase();
+    const normQuery = normalizeSearchText(rawQuery);
+    const isGlobalScope = activeSearchScope !== 'current';
+    const isFiltering = Boolean(query) || activeTypeFilter !== 'all' || isGlobalScope;
     list.innerHTML = '';
 
+    const targetSetlists = getTargetSetlistsForSearch();
     let visibleCount = 0;
 
-    sl.songs.forEach((song, index) => {
-      const matchesType =
-        activeTypeFilter === 'all' ||
-        (activeTypeFilter === 'pdf' && song.type === 'pdf') ||
-        (activeTypeFilter === 'image' && song.type === 'image') ||
-        (activeTypeFilter === 'chord_txt' && (song.type === 'chord' || song.type === 'txt'));
+    targetSetlists.forEach((targetSl) => {
+      const songsArr = Array.isArray(targetSl.songs) ? targetSl.songs : [];
+      songsArr.forEach((song, index) => {
+        const matchesType =
+          activeTypeFilter === 'all' ||
+          (activeTypeFilter === 'pdf' && song.type === 'pdf') ||
+          (activeTypeFilter === 'image' && song.type === 'image') ||
+          (activeTypeFilter === 'chord_txt' && (song.type === 'chord' || song.type === 'txt'));
 
-      const haystack = [
-        song.title || '',
-        song.chordKey || '',
-        song.chordRhythm || '',
-        song.chordText || '',
-        (song.notes && song.notes.style) || '',
-        (song.notes && song.notes.bank) || '',
-        (song.notes && song.notes.reg) || '',
-        (song.notes && song.notes.memo) || ''
-      ].join(' ').toLowerCase();
+        const haystackRaw = [
+          song.title || '',
+          song.chordKey || '',
+          song.chordRhythm || '',
+          song.chordText || '',
+          (song.notes && song.notes.style) || '',
+          (song.notes && song.notes.bank) || '',
+          (song.notes && song.notes.reg) || '',
+          (song.notes && song.notes.memo) || '',
+          isGlobalScope ? (targetSl.name || '') : '',
+          isGlobalScope ? (targetSl.group || '') : ''
+        ].join(' ');
 
-      const matchesQuery = !query || haystack.includes(query);
-      if (!matchesType || !matchesQuery) return;
-      visibleCount++;
-      const li = document.createElement('li');
-      li.dataset.songId = song.id;
-      li.draggable = true;
-      if (song.id === activeSongId) li.classList.add('active');
+        const matchesQuery = !query ||
+          haystackRaw.toLowerCase().includes(query) ||
+          normalizeSearchText(haystackRaw).includes(normQuery);
 
-      const badgeClass = song.type === 'pdf' ? 'type-pdf' : (song.type === 'image' ? 'type-img' : (song.type === 'txt' ? 'type-txt' : 'type-chord'));
-      const badgeLabel = song.type === 'pdf' ? 'PDF' : (song.type === 'image' ? 'JPG' : (song.type === 'txt' ? 'TXT' : 'HỢP ÂM'));
+        if (!matchesType || !matchesQuery) return;
+        visibleCount++;
 
-      const isChecked = selectedSongIds.has(song.id) ? 'checked' : '';
-      const chkHtml = bulkSelectMode
-        ? `<input type="checkbox" ${isChecked} onclick="event.stopPropagation(); toggleSongSelection('${song.id}')" style="width:16px; height:16px; cursor:pointer;">`
-        : '';
-      const hasSheetBadge = (song.attachedSheet && song.attachedSheet.fileId)
-        ? `<span class="sheet-note-tag" title="Có đính kèm Sheet nốt nhạc">🎼</span>`
-        : ((song.type === 'pdf' || song.type === 'image') && song.chordText && song.chordText.trim()
-          ? `<span class="type-badge type-chord" title="Có kèm Hợp Âm Text đổi tông nhanh">🎸</span>`
-          : '');
-      li.innerHTML = `
-        ${chkHtml}
-        <span class="type-badge ${badgeClass}">${badgeLabel}</span>
-        ${hasSheetBadge}
-        <span class="song-title" title="${song.title}">${index + 1}. ${song.title}</span>
-        ${song.midi ? `<span class="midi-tag">${song.midi}</span>` : ''}
-        <div class="item-controls" onclick="event.stopPropagation()">
-          <button class="icon-btn" style="background:#8e1919; color:#fff;" onclick="openSongOnYouTubeById('${song.id}')" title="Mở YouTube nghe nhạc & bắt điệu">▶ YT</button>
-          <button class="icon-btn" onclick="promptMoveSong('${song.id}')" title="Chuyển sang Song Book khác">⇄</button>
-          <button class="icon-btn" onclick="renameSong('${song.id}')" title="Đổi tên">✎</button>
-          <button class="danger" onclick="deleteSong('${song.id}')" title="Xóa">✕</button>
-        </div>
-      `;
+        const li = document.createElement('li');
+        li.dataset.songId = song.id;
+        li.dataset.setlistId = targetSl.id;
+        li.draggable = !isFiltering;
+        if (song.id === activeSongId && targetSl.id === sl.id) li.classList.add('active');
 
-      li.onclick = () => {
-        if (bulkSelectMode) {
-          toggleSongSelection(song.id);
-        } else {
-          openSong(song.id);
+        const badgeClass = song.type === 'pdf' ? 'type-pdf' : (song.type === 'image' ? 'type-img' : (song.type === 'txt' ? 'type-txt' : 'type-chord'));
+        const badgeLabel = song.type === 'pdf' ? 'PDF' : (song.type === 'image' ? 'JPG' : (song.type === 'txt' ? 'TXT' : 'HỢP ÂM'));
+
+        const isChecked = selectedSongIds.has(song.id) ? 'checked' : '';
+        const chkHtml = (bulkSelectMode && !isGlobalScope)
+          ? `<input type="checkbox" ${isChecked} onclick="event.stopPropagation(); toggleSongSelection('${song.id}')" style="width:16px; height:16px; cursor:pointer;">`
+          : '';
+        const hasSheetBadge = (song.attachedSheet && song.attachedSheet.fileId)
+          ? `<span class="sheet-note-tag" title="Có đính kèm Sheet nốt nhạc">🎼</span>`
+          : ((song.type === 'pdf' || song.type === 'image') && song.chordText && song.chordText.trim()
+            ? `<span class="type-badge type-chord" title="Có kèm Hợp Âm Text đổi tông nhanh">🎸</span>`
+            : '');
+
+        const safeTitle = (song.title || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safeSlName = (targetSl.name || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const safeGrpName = (targetSl.group || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
+        const titleHtml = isGlobalScope
+          ? `<div style="flex:1; min-width:0; display:flex; flex-direction:column;">
+               <span class="song-title" title="${safeTitle}">${safeTitle}</span>
+               <span style="font-size:0.7em; color:#ffd54f; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">📂 ${safeSlName} • ${safeGrpName}</span>
+             </div>`
+          : `<span class="song-title" title="${safeTitle}">${index + 1}. ${safeTitle}</span>`;
+
+        const controlsHtml = isGlobalScope
+          ? `<div class="item-controls" onclick="event.stopPropagation()">
+               <button class="icon-btn" style="background:#8e1919; color:#fff;" onclick="openSongOnYouTubeFromSetlist('${targetSl.id}', '${song.id}')" title="Mở YouTube nghe nhạc & bắt điệu">▶ YT</button>
+             </div>`
+          : `<div class="item-controls" onclick="event.stopPropagation()">
+               <button class="icon-btn" style="background:#8e1919; color:#fff;" onclick="openSongOnYouTubeById('${song.id}')" title="Mở YouTube nghe nhạc & bắt điệu">▶ YT</button>
+               <button class="icon-btn" onclick="promptMoveSong('${song.id}')" title="Chuyển sang Song Book khác">⇄</button>
+               <button class="icon-btn" onclick="renameSong('${song.id}')" title="Đổi tên">✎</button>
+               <button class="danger" onclick="deleteSong('${song.id}')" title="Xóa">✕</button>
+             </div>`;
+
+        li.innerHTML = `
+          ${chkHtml}
+          <span class="type-badge ${badgeClass}">${badgeLabel}</span>
+          ${hasSheetBadge}
+          ${titleHtml}
+          ${song.midi ? `<span class="midi-tag">${song.midi}</span>` : ''}
+          ${controlsHtml}
+        `;
+
+        li.onclick = () => {
+          if (bulkSelectMode && !isGlobalScope) {
+            toggleSongSelection(song.id);
+          } else {
+            openSongFromAnySetlist(targetSl.id, song.id);
+          }
+        };
+
+        if (!isFiltering) {
+          li.ondragstart = (e) => e.dataTransfer.setData('text/plain', index);
+          li.ondragover = (e) => { e.preventDefault(); li.classList.add('drag-over'); };
+          li.ondragleave = () => li.classList.remove('drag-over');
+          li.ondrop = async (e) => {
+            e.preventDefault();
+            li.classList.remove('drag-over');
+            const fromIdx = parseInt(e.dataTransfer.getData('text/plain'));
+            if (fromIdx === index) return;
+            const [moved] = sl.songs.splice(fromIdx, 1);
+            sl.songs.splice(index, 0, moved);
+            await saveAppState();
+            renderSongList();
+          };
         }
-      };
 
-      // Kéo thả sắp xếp thứ tự (chỉ bật khi không lọc tìm kiếm)
-      li.draggable = !isFiltering;
-      li.ondragstart = (e) => e.dataTransfer.setData('text/plain', index);
-      li.ondragover = (e) => { e.preventDefault(); li.classList.add('drag-over'); };
-      li.ondragleave = () => li.classList.remove('drag-over');
-      li.ondrop = async (e) => {
-        e.preventDefault();
-        li.classList.remove('drag-over');
-        const fromIdx = parseInt(e.dataTransfer.getData('text/plain'));
-        if (fromIdx === index) return;
-        const [moved] = sl.songs.splice(fromIdx, 1);
-        sl.songs.splice(index, 0, moved);
-        await saveAppState();
-        renderSongList();
-      };
-
-      list.appendChild(li);
+        list.appendChild(li);
+      });
     });
 
     const countBadge = document.getElementById('filtered-song-count');
@@ -3190,7 +3279,20 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
       emptyLi.style.cursor = 'default';
       emptyLi.style.color = '#aaa';
       emptyLi.style.justifyContent = 'center';
-      emptyLi.textContent = sl.songs.length === 0 ? 'Setlist chưa có bài nào.' : 'Không tìm thấy bài phù hợp với bộ lọc.';
+      emptyLi.style.flexDirection = 'column';
+      emptyLi.style.gap = '6px';
+      emptyLi.style.textAlign = 'center';
+
+      if (activeSearchScope === 'current' && rawQuery) {
+        emptyLi.innerHTML = `
+          <span>Không thấy "<b>${rawQuery.replace(/</g, '&lt;')}</b>" trong Setlist này.</span>
+          <button type="button" class="web-btn" style="font-size:0.8em; padding:4px 10px;" onclick="setSearchScope('all')">🌐 Tìm trong Tất cả Nhóm & Setlist</button>
+        `;
+      } else {
+        emptyLi.textContent = sl.songs.length === 0 && activeSearchScope === 'current'
+          ? 'Setlist chưa có bài nào.'
+          : 'Không tìm thấy bài phù hợp với bộ lọc.';
+      }
       list.appendChild(emptyLi);
     }
   }
