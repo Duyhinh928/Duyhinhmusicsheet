@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Genos2 Sheet">
-  <title>Genos2 Pro-Notenpult & Sheet Manager v15.3</title>
+  <title>Genos2 Pro-Notenpult & Sheet Manager v15.6</title>
   <!-- Thư viện PDF.js chuẩn để hiển thị PDF sắc nét -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase JS SDK v2 để đồng bộ Setlist & PDF/JPG qua Cloud -->
@@ -499,7 +499,8 @@
   <div class="setlist-group-row">
     <select id="setlist-group-select" title="Lọc Setlist theo Nhóm (vd: Guitar Classic, Sách học Keyboard, Nhạc bản để đàn, Favorit cho người hát)" onchange="onSetlistGroupChange(this.value)"></select>
     <button type="button" class="web-btn" onclick="createNewSetlistGroup()" title="Tạo Nhóm Setlist mới">+ Nhóm</button>
-    <button type="button" class="secondary" onclick="assignCurrentSetlistGroup()" title="Chuyển Setlist sang nhóm khác / Quản lý nhóm">⇄ Chuyển nhóm</button>
+    <button type="button" class="secondary" onclick="renameActiveOrSelectedSetlistGroup()" title="Sửa tên Nhóm Setlist đang chọn hoặc nhóm của Setlist hiện tại">✎ Tên nhóm</button>
+    <button type="button" class="secondary" onclick="assignCurrentSetlistGroup()" title="Chuyển Setlist sang nhóm khác / Quản lý nhóm">⇄</button>
   </div>
   <div class="setlist-bar compact-setlist-row">
     <select id="setlist-select" onchange="switchSetlist(this.value)"></select>
@@ -1241,6 +1242,52 @@
       statusEl.style.color = '#81c784';
       statusEl.textContent = `✅ Đã chuyển ${movedCount} Setlist sang nhóm "${targetGroup}"!`;
     }
+  }
+
+  async function renameSetlistGroupByName(oldName) {
+    ensureSetlistGroupsInitialized();
+    const idx = appState.setlistGroups.indexOf(oldName);
+    if (idx !== -1) {
+      await renameSetlistGroupByIndex(idx);
+      return;
+    }
+    const newNameRaw = prompt('Nhập tên mới cho nhóm:', oldName);
+    if (!newNameRaw || !newNameRaw.trim() || newNameRaw.trim() === oldName) return;
+    const newName = newNameRaw.trim();
+    if (appState.setlistGroups.includes(newName)) {
+      alert('Tên nhóm này đã tồn tại!');
+      return;
+    }
+    appState.setlistGroups.push(newName);
+    Object.values(appState.setlists || {}).forEach(sl => {
+      if (sl.group === oldName) sl.group = newName;
+    });
+    if (activeSetlistGroupFilter === oldName) {
+      activeSetlistGroupFilter = newName;
+    }
+    await saveAppState();
+    renderSetlistGroupSelect();
+    renderSetlistSelect();
+    renderSongList();
+    if (document.getElementById('setlist-group-manager-modal') && document.getElementById('setlist-group-manager-modal').style.display === 'flex') {
+      renderGroupManagerModalUI();
+    }
+  }
+
+  async function renameActiveOrSelectedSetlistGroup() {
+    ensureSetlistGroupsInitialized();
+    let targetGroup = '';
+    if (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__') {
+      targetGroup = activeSetlistGroupFilter;
+    } else {
+      const curSl = getCurrentSetlist();
+      targetGroup = (curSl && curSl.group) || appState.setlistGroups[0] || '';
+    }
+    if (!targetGroup) {
+      alert('Chưa có nhóm Setlist nào để sửa tên.');
+      return;
+    }
+    await renameSetlistGroupByName(targetGroup);
   }
 
   async function renameSetlistGroupByIndex(idx) {
@@ -3287,29 +3334,299 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     }
   }
 
-  document.getElementById('import-input').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      if (!parsed.appState) throw new Error('File không hợp lệ');
+  function decodeBase64ToUint8Array(b64Str) {
+    const cleanB64 = String(b64Str || '').replace(/[^A-Za-z0-9+/=]/g, '');
+    const sliceSize = 0x18000; // 96 KB (bội số của 3 và 4)
+    const totalLen = cleanB64.length;
+    const tempChunks = [];
+    let totalBytes = 0;
 
-      for (const [fileId, fObj] of Object.entries(parsed.files || {})) {
-        const binary = atob(fObj.base64);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        await dbPut('files', fileId, { data: bytes.buffer, mimeType: fObj.mimeType });
+    for (let i = 0; i < totalLen; i += sliceSize) {
+      const part = cleanB64.slice(i, i + sliceSize);
+      const bin = atob(part);
+      const arr = new Uint8Array(bin.length);
+      for (let j = 0; j < bin.length; j++) {
+        arr[j] = bin.charCodeAt(j);
       }
-      appState = parsed.appState;
+      tempChunks.push(arr);
+      totalBytes += arr.length;
+    }
+
+    const combined = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (let k = 0; k < tempChunks.length; k++) {
+      combined.set(tempChunks[k], offset);
+      offset += tempChunks[k].length;
+      tempChunks[k] = null;
+    }
+    return combined;
+  }
+
+  function base64ToArrayBufferSafe(b64Str) {
+    return decodeBase64ToUint8Array(b64Str).buffer;
+  }
+
+  function readFileChunkText(file, startByte, endByte) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result || '');
+      reader.onerror = () => reject(reader.error || new Error('Lỗi đọc mảnh file'));
+      reader.readAsText(file.slice(startByte, endByte), 'utf-8');
+    });
+  }
+
+  async function importBackupFileLowMemory(file, onProgress) {
+    const fileSize = file.size;
+    // Đọc phần đầu tối đa 256 KB để tìm vị trí bắt đầu của object "files"
+    const headLimit = Math.min(fileSize, 262144);
+    let headText = await readFileChunkText(file, 0, headLimit);
+    let filesKeyPos = headText.indexOf('"files"');
+    let filesKeyAbsPos = filesKeyPos !== -1 ? filesKeyPos : -1;
+
+    // Nếu phần appState dài hơn 256 KB, quét từng đoạn 256 KB để tìm '"files"'
+    let scanOffset = 0;
+    const scanStep = 262144;
+    while (filesKeyAbsPos === -1 && scanOffset < fileSize) {
+      const overlap = Math.min(scanOffset, 32);
+      const chunkStart = Math.max(0, scanOffset - overlap);
+      const chunkEnd = Math.min(fileSize, scanOffset + scanStep);
+      const chunkStr = await readFileChunkText(file, chunkStart, chunkEnd);
+      const foundRel = chunkStr.indexOf('"files"');
+      if (foundRel !== -1) {
+        filesKeyAbsPos = chunkStart + foundRel;
+        break;
+      }
+      scanOffset += scanStep;
+    }
+
+    // Trường hợp file sao lưu nhỏ hoặc không có khóa "files"
+    if (filesKeyAbsPos === -1) {
+      if (fileSize > 180 * 1024 * 1024) {
+        throw new Error('File quá lớn để đọc toàn bộ một lần vào RAM trình duyệt.');
+      }
+      const fullText = await readFileChunkText(file, 0, fileSize);
+      const fullObj = JSON.parse(fullText);
+      if (!fullObj || !fullObj.appState) throw new Error('File không hợp lệ (thiếu appState)');
+      return { appState: fullObj.appState, filesMap: fullObj.files || {} };
+    }
+
+    // Phân tích appState từ phần trước '"files"'
+    let statePart = await readFileChunkText(file, 0, filesKeyAbsPos);
+    statePart = statePart.trim();
+    if (statePart.startsWith('{"appState":')) {
+      let body = statePart.slice('{"appState":'.length).trim();
+      if (body.endsWith(',')) body = body.slice(0, -1).trim();
+      const headerState = JSON.parse(body);
+      if (!headerState || !headerState.setlists) {
+        throw new Error('File không hợp lệ (thiếu appState)');
+      }
+
+      // Tìm dấu '{' mở đầu object "files"
+      const afterKeyText = await readFileChunkText(file, filesKeyAbsPos + 7, Math.min(fileSize, filesKeyAbsPos + 128));
+      const braceRel = afterKeyText.indexOf('{');
+      if (braceRel === -1) {
+        return { appState: headerState, filesMap: null, streamFile: null, streamStart: 0 };
+      }
+      const streamStart = filesKeyAbsPos + 7 + braceRel + 1;
+      return {
+        appState: headerState,
+        filesMap: null,
+        streamFile: file,
+        streamStart
+      };
+    }
+
+    // Fallback nếu cấu trúc JSON hơi khác
+    if (statePart.endsWith(',')) statePart = statePart.slice(0, -1);
+    if (!statePart.endsWith('}')) statePart = statePart + '}';
+    const headerObj = JSON.parse(statePart);
+    if (!headerObj || !headerObj.appState) throw new Error('File không hợp lệ');
+    const afterKeyText = await readFileChunkText(file, filesKeyAbsPos + 7, Math.min(fileSize, filesKeyAbsPos + 128));
+    const braceRel = afterKeyText.indexOf('{');
+    const streamStart = braceRel !== -1 ? (filesKeyAbsPos + 7 + braceRel + 1) : fileSize;
+    return {
+      appState: headerObj.appState,
+      filesMap: null,
+      streamFile: file,
+      streamStart
+    };
+  }
+
+  async function streamAndStoreBackupFiles(file, startOffset, onProgress) {
+    const fileSize = file.size;
+    let pos = startOffset;
+    const blockSize = 4 * 1024 * 1024; // Đọc từng khối 4 MB để tiết kiệm RAM
+    let buf = '';
+    let restoredCount = 0;
+
+    async function ensureBuffered(minChars) {
+      while (buf.length < minChars && pos < fileSize) {
+        const nextEnd = Math.min(fileSize, pos + blockSize);
+        const piece = await readFileChunkText(file, pos, nextEnd);
+        pos = nextEnd;
+        buf += piece;
+        if (onProgress) onProgress(pos, fileSize, restoredCount);
+      }
+    }
+
+    function skipWhitespaceAndCommas() {
+      let i = 0;
+      while (i < buf.length && /[\s,]/.test(buf.charAt(i))) i++;
+      if (i > 0) buf = buf.slice(i);
+    }
+
+    while (true) {
+      await ensureBuffered(128);
+      skipWhitespaceAndCommas();
+      if (!buf.length || buf.charAt(0) === '}') break;
+      if (buf.charAt(0) !== '"') break;
+
+      // Đọc khóa fileId
+      let idEnd = -1;
+      let idEsc = false;
+      while (true) {
+        for (let i = 1; i < buf.length; i++) {
+          const ch = buf.charAt(i);
+          if (idEsc) idEsc = false;
+          else if (ch === '\\') idEsc = true;
+          else if (ch === '"') { idEnd = i; break; }
+        }
+        if (idEnd !== -1 || pos >= fileSize) break;
+        await ensureBuffered(buf.length + blockSize);
+      }
+      if (idEnd === -1) break;
+
+      const fileId = JSON.parse(buf.slice(0, idEnd + 1));
+      buf = buf.slice(idEnd + 1);
+
+      await ensureBuffered(64);
+      const colonIdx = buf.indexOf(':');
+      if (colonIdx === -1) break;
+      buf = buf.slice(colonIdx + 1);
+
+      await ensureBuffered(64);
+      let ws = 0;
+      while (ws < buf.length && /\s/.test(buf.charAt(ws))) ws++;
+      if (ws > 0) buf = buf.slice(ws);
+
+      if (!buf.startsWith('{')) break;
+
+      // Tìm dấu '}' đóng của từng entry file mà không cần nạp toàn bộ file vào RAM
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      let entryEnd = -1;
+
+      while (true) {
+        for (let i = 0; i < buf.length; i++) {
+          const ch = buf.charAt(i);
+          if (inStr) {
+            if (esc) esc = false;
+            else if (ch === '\\') esc = true;
+            else if (ch === '"') inStr = false;
+          } else {
+            if (ch === '"') inStr = true;
+            else if (ch === '{') depth++;
+            else if (ch === '}') {
+              depth--;
+              if (depth === 0) {
+                entryEnd = i;
+                break;
+              }
+            }
+          }
+        }
+        if (entryEnd !== -1) break;
+        if (pos >= fileSize) break;
+        await ensureBuffered(buf.length + blockSize);
+      }
+
+      if (entryEnd === -1) break;
+
+      const rawEntry = buf.slice(0, entryEnd + 1);
+      buf = buf.slice(entryEnd + 1);
+
+      try {
+        const entryObj = JSON.parse(rawEntry);
+        if (entryObj && entryObj.base64) {
+          const bytes = decodeBase64ToUint8Array(entryObj.base64);
+          entryObj.base64 = null;
+          await dbPut('files', fileId, {
+            data: bytes.buffer,
+            mimeType: entryObj.mimeType || 'application/octet-stream'
+          });
+          restoredCount++;
+        }
+      } catch (entryErr) {
+        console.warn('Bỏ qua file lỗi khi khôi phục:', fileId, entryErr);
+      }
+
+      if (onProgress) onProgress(pos, fileSize, restoredCount);
+    }
+
+    return restoredCount;
+  }
+
+  document.getElementById('import-input').addEventListener('change', async (e) => {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const statusBox = document.getElementById('midi-status-text');
+    const prevStatusText = statusBox ? statusBox.textContent : '';
+    try {
+      const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+      if (statusBox) {
+        statusBox.textContent = `⏳ Đang đọc cấu trúc file sao lưu (${sizeMB} MB)...`;
+        statusBox.style.color = '#ffd54f';
+      }
+
+      const plan = await importBackupFileLowMemory(file);
+      if (!plan || !plan.appState) throw new Error('File không hợp lệ');
+
+      if (plan.streamFile) {
+        await streamAndStoreBackupFiles(plan.streamFile, plan.streamStart, (readBytes, totalBytes, count) => {
+          if (statusBox) {
+            const pct = totalBytes > 0 ? Math.min(100, Math.round((readBytes / totalBytes) * 100)) : 0;
+            statusBox.textContent = `⏳ Đang khôi phục dữ liệu: ${pct}% (${count} file)...`;
+            statusBox.style.color = '#ffd54f';
+          }
+        });
+      } else if (plan.filesMap) {
+        const fileEntries = Object.entries(plan.filesMap);
+        for (let idx = 0; idx < fileEntries.length; idx++) {
+          const [fileId, fObj] = fileEntries[idx];
+          if (!fObj || !fObj.base64) continue;
+          if (statusBox && fileEntries.length > 2) {
+            statusBox.textContent = `⏳ Đang khôi phục file (${idx + 1}/${fileEntries.length})...`;
+          }
+          const bytes = decodeBase64ToUint8Array(fObj.base64);
+          fObj.base64 = null;
+          await dbPut('files', fileId, {
+            data: bytes.buffer,
+            mimeType: fObj.mimeType || 'application/octet-stream'
+          });
+        }
+        plan.filesMap = null;
+      }
+
+      appState = plan.appState;
       await saveAppState();
       renderSetlistSelect();
       renderSongList();
+      updatePedalTagsUI();
+      if (statusBox) {
+        statusBox.textContent = prevStatusText || 'Sẵn sàng kết nối MIDI';
+        statusBox.style.color = '#4caf50';
+      }
       alert('Khôi phục dữ liệu thành công!');
     } catch (err) {
-      alert('Lỗi khi nhập file sao lưu: ' + err.message);
+      if (statusBox) {
+        statusBox.textContent = prevStatusText || 'Sẵn sàng kết nối MIDI';
+        statusBox.style.color = '#4caf50';
+      }
+      alert('Lỗi khi nhập file sao lưu: ' + (err && err.message ? err.message : err));
+    } finally {
+      e.target.value = '';
     }
-    e.target.value = '';
   });
 
   // ================= KẾT NỐI MIDI GENOS2 & PEDAL =================
@@ -3864,10 +4181,10 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
 
     <div id="gm-status" style="font-size:0.82em; color:#81c784; min-height:18px; font-weight:600;"></div>
 
-    <details style="background:#161616; border:1px solid #2e2e2e; border-radius:6px; padding:8px;">
-      <summary style="cursor:pointer; font-size:0.83em; color:#bbb; font-weight:600;">⚙️ Quản lý danh sách Nhóm (Đổi tên / Xóa nhóm)</summary>
+    <div style="background:#161616; border:1px solid #2e2e2e; border-radius:6px; padding:8px;">
+      <div style="font-size:0.83em; color:#ffd54f; font-weight:600;">⚙️ Danh sách Nhóm (Sửa tên / Xóa nhóm)</div>
       <div id="gm-groups-manage-list" style="margin-top:8px; max-height:150px; overflow-y:auto; display:flex; flex-direction:column; gap:5px;"></div>
-    </details>
+    </div>
 
     <div class="row-btns" style="justify-content:flex-end;">
       <button type="button" class="secondary" onclick="closeSetlistGroupManagerModal()">Đóng</button>
