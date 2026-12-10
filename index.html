@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Genos2 Sheet">
-  <title>Genos2 Pro-Notenpult & Sheet Manager v15.6</title>
+  <title>Genos2 Pro-Notenpult & Sheet Manager v15.7</title>
   <!-- Thư viện PDF.js chuẩn để hiển thị PDF sắc nét -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase JS SDK v2 để đồng bộ Setlist & PDF/JPG qua Cloud -->
@@ -3375,17 +3375,44 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     });
   }
 
+  function extractBalancedJsonObject(rawStr) {
+    let start = -1;
+    let depth = 0;
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < rawStr.length; i++) {
+      const ch = rawStr.charAt(i);
+      if (inStr) {
+        if (esc) esc = false;
+        else if (ch === '\\') esc = true;
+        else if (ch === '"') inStr = false;
+      } else {
+        if (ch === '"') inStr = true;
+        else if (ch === '{') {
+          if (start === -1) start = i;
+          depth++;
+        } else if (ch === '}') {
+          depth--;
+          if (depth === 0 && start !== -1) {
+            return rawStr.slice(start, i + 1);
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   async function importBackupFileLowMemory(file, onProgress) {
     const fileSize = file.size;
-    // Đọc phần đầu tối đa 256 KB để tìm vị trí bắt đầu của object "files"
-    const headLimit = Math.min(fileSize, 262144);
+    // Đọc phần đầu tối đa 512 KB để tìm vị trí bắt đầu của object "files"
+    const headLimit = Math.min(fileSize, 524288);
     let headText = await readFileChunkText(file, 0, headLimit);
     let filesKeyPos = headText.indexOf('"files"');
     let filesKeyAbsPos = filesKeyPos !== -1 ? filesKeyPos : -1;
 
-    // Nếu phần appState dài hơn 256 KB, quét từng đoạn 256 KB để tìm '"files"'
+    // Nếu phần appState dài hơn 512 KB, quét từng đoạn 512 KB để tìm '"files"'
     let scanOffset = 0;
-    const scanStep = 262144;
+    const scanStep = 524288;
     while (filesKeyAbsPos === -1 && scanOffset < fileSize) {
       const overlap = Math.min(scanOffset, 32);
       const chunkStart = Math.max(0, scanOffset - overlap);
@@ -3410,42 +3437,29 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
       return { appState: fullObj.appState, filesMap: fullObj.files || {} };
     }
 
-    // Phân tích appState từ phần trước '"files"'
+    // Phân tích appState từ phần trước '"files"' (tìm chính xác object JSON cân bằng dấu ngoặc)
     let statePart = await readFileChunkText(file, 0, filesKeyAbsPos);
-    statePart = statePart.trim();
-    if (statePart.startsWith('{"appState":')) {
-      let body = statePart.slice('{"appState":'.length).trim();
-      if (body.endsWith(',')) body = body.slice(0, -1).trim();
-      const headerState = JSON.parse(body);
-      if (!headerState || !headerState.setlists) {
-        throw new Error('File không hợp lệ (thiếu appState)');
-      }
+    const appStateKeyIdx = statePart.indexOf('"appState"');
+    const searchSlice = appStateKeyIdx !== -1 ? statePart.slice(appStateKeyIdx + 10) : statePart;
+    const balancedJson = extractBalancedJsonObject(searchSlice);
 
-      // Tìm dấu '{' mở đầu object "files"
-      const afterKeyText = await readFileChunkText(file, filesKeyAbsPos + 7, Math.min(fileSize, filesKeyAbsPos + 128));
-      const braceRel = afterKeyText.indexOf('{');
-      if (braceRel === -1) {
-        return { appState: headerState, filesMap: null, streamFile: null, streamStart: 0 };
-      }
-      const streamStart = filesKeyAbsPos + 7 + braceRel + 1;
-      return {
-        appState: headerState,
-        filesMap: null,
-        streamFile: file,
-        streamStart
-      };
+    if (!balancedJson) {
+      throw new Error('Phần appState trong file sao lưu không hoàn chỉnh hoặc bị cắt cụt.');
     }
 
-    // Fallback nếu cấu trúc JSON hơi khác
-    if (statePart.endsWith(',')) statePart = statePart.slice(0, -1);
-    if (!statePart.endsWith('}')) statePart = statePart + '}';
-    const headerObj = JSON.parse(statePart);
-    if (!headerObj || !headerObj.appState) throw new Error('File không hợp lệ');
-    const afterKeyText = await readFileChunkText(file, filesKeyAbsPos + 7, Math.min(fileSize, filesKeyAbsPos + 128));
+    const headerState = JSON.parse(balancedJson);
+    if (!headerState || !headerState.setlists) {
+      throw new Error('File không hợp lệ (thiếu appState)');
+    }
+
+    const afterKeyText = await readFileChunkText(file, filesKeyAbsPos + 7, Math.min(fileSize, filesKeyAbsPos + 256));
     const braceRel = afterKeyText.indexOf('{');
-    const streamStart = braceRel !== -1 ? (filesKeyAbsPos + 7 + braceRel + 1) : fileSize;
+    if (braceRel === -1) {
+      return { appState: headerState, filesMap: null, streamFile: null, streamStart: 0 };
+    }
+    const streamStart = filesKeyAbsPos + 7 + braceRel + 1;
     return {
-      appState: headerObj.appState,
+      appState: headerState,
       filesMap: null,
       streamFile: file,
       streamStart
