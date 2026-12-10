@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Genos2 Sheet">
-  <title>Genos2 Pro-Notenpult & Sheet Manager v15.7</title>
+  <title>Genos2 Pro-Notenpult & Sheet Manager v15.8</title>
   <!-- Thư viện PDF.js chuẩn để hiển thị PDF sắc nét -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <!-- Supabase JS SDK v2 để đồng bộ Setlist & PDF/JPG qua Cloud -->
@@ -3440,11 +3440,51 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     // Phân tích appState từ phần trước '"files"' (tìm chính xác object JSON cân bằng dấu ngoặc)
     let statePart = await readFileChunkText(file, 0, filesKeyAbsPos);
     const appStateKeyIdx = statePart.indexOf('"appState"');
-    const searchSlice = appStateKeyIdx !== -1 ? statePart.slice(appStateKeyIdx + 10) : statePart;
-    const balancedJson = extractBalancedJsonObject(searchSlice);
+    let searchSlice = appStateKeyIdx !== -1 ? statePart.slice(appStateKeyIdx + 10) : statePart;
+    let balancedJson = extractBalancedJsonObject(searchSlice);
+
+    // Nếu phần appState trước '"files"' chưa đóng hết ngoặc (ví dụ do ký tự đặc biệt/độ dài), mở rộng tìm tới 4 MB đầu file
+    if (!balancedJson) {
+      const wideLimit = Math.min(fileSize, 4 * 1024 * 1024);
+      const widePart = await readFileChunkText(file, 0, wideLimit);
+      const wideKeyIdx = widePart.indexOf('"appState"');
+      const wideSlice = wideKeyIdx !== -1 ? widePart.slice(wideKeyIdx + 10) : widePart;
+      balancedJson = extractBalancedJsonObject(wideSlice);
+    }
+
+    // Fallback: thử parse trực tiếp phần đầu trước '"files"' nếu đã có dạng {"appState":{...},
+    if (!balancedJson) {
+      let trimmed = statePart.trim();
+      if (trimmed.startsWith('{"appState":')) {
+        let body = trimmed.slice('{"appState":'.length).trim();
+        if (body.endsWith(',')) body = body.slice(0, -1).trim();
+        if (!body.endsWith('}') && body.includes('"setlists"')) {
+          // Thử đóng các dấu ngoặc còn thiếu ở cuối appState
+          let openBraces = 0, openBrackets = 0, inS = false, es = false;
+          for (let i = 0; i < body.length; i++) {
+            const c = body.charAt(i);
+            if (inS) { if (es) es = false; else if (c === '\\') es = true; else if (c === '"') inS = false; }
+            else {
+              if (c === '"') inS = true;
+              else if (c === '{') openBraces++;
+              else if (c === '}') openBraces--;
+              else if (c === '[') openBrackets++;
+              else if (c === ']') openBrackets--;
+            }
+          }
+          if (!inS && openBraces >= 0 && openBrackets >= 0) {
+            body = body + ']'.repeat(openBrackets) + '}'.repeat(openBraces);
+          }
+        }
+        try {
+          JSON.parse(body);
+          balancedJson = body;
+        } catch (_) {}
+      }
+    }
 
     if (!balancedJson) {
-      throw new Error('Phần appState trong file sao lưu không hoàn chỉnh hoặc bị cắt cụt.');
+      throw new Error('Phần appState trong file sao lưu không hoàn chỉnh hoặc bị cắt cụt (kích thước file: ' + (fileSize / 1024).toFixed(1) + ' KB).');
     }
 
     const headerState = JSON.parse(balancedJson);
