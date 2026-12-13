@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+html_code = r'''<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
@@ -53,7 +53,6 @@
     body { margin: 0; display: flex; height: 100vh; height: 100dvh; background: #121212; color: #fff; overflow: hidden; -webkit-touch-callout: none; }
     button, a.web-link, select, li { touch-action: manipulation; }
 
-    /* Thông báo fallback bộ nhớ (Tracking Prevention) */
     #storage-fallback-banner {
       display: none;
       background: #4e342e;
@@ -93,7 +92,6 @@
     .toast-item.warn { border-left-color: #ffb74d; color: #ffe0b2; }
     .toast-item.error { border-left-color: #ff5252; color: #ffcdd2; }
 
-    /* Backdrop & Responsive */
     #sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 15; }
     #sidebar-backdrop.visible { display: block; }
 
@@ -122,7 +120,6 @@
       .chord-sheet-view { padding: 14px; font-size: 1.05em; line-height: 1.75; }
     }
 
-    /* Sidebar */
     #sidebar { width: 350px; background: #1e1e1e; border-right: 1px solid #333; display: flex; flex-direction: column; padding: 12px; transition: margin-left 0.25s; z-index: 20; overflow-x: hidden; }
     #sidebar.hidden { margin-left: -350px; }
 
@@ -137,7 +134,6 @@
     .web-search-box { background: #252525; padding: 8px; border-radius: 6px; border: 1px solid #383838; margin-bottom: 8px; }
     .web-search-box input { width: 100%; background: #141414; border: 1px solid #444; color: #fff; padding: 7px 9px; border-radius: 4px; font-size: 0.85em; margin-bottom: 6px; user-select: text; -webkit-user-select: text; }
 
-    /* Main Viewer */
     #main { flex: 1; display: flex; flex-direction: column; background: #000; position: relative; min-width: 0; }
     #topbar { min-height: 48px; background: #1a1a1a; display: flex; align-items: center; justify-content: space-between; padding: 5px 10px; border-bottom: 1px solid #333; gap: 6px; flex-wrap: wrap; }
     .topbar-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
@@ -168,24 +164,16 @@
 
     .chord-sheet-view { width: 100%; max-width: 960px; min-height: 100%; background: #161616; color: #f5f5f5; padding: 24px 32px 56px 32px; line-height: 1.9; font-size: 1.2em; user-select: text; -webkit-user-select: text; align-self: flex-start; font-family: 'Courier New', Courier, monospace; border-radius: 6px; border: 1px solid #2c2c2c; }
     .chord-sheet-header { border-bottom: 1px solid #333; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-family: system-ui, sans-serif; }
-    .attached-sheet-box { width: 100%; display: flex; flex-direction: column; gap: 8px; }
-    .attached-sheet-bar { background: #1e2736; border: 1px solid #35588a; border-radius: 6px; padding: 7px 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
-    .attached-sheet-stage { width: 100%; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: nowrap; }
-    .attached-sheet-stage.dual-page-mode canvas,
-    .attached-sheet-stage.dual-page-mode img.sheet-img { max-width: calc(50% - 6px); }
-    .sheet-note-tag { font-size: 0.65em; background: #1565c0; color: #fff; padding: 2px 5px; border-radius: 3px; font-weight: bold; white-space: nowrap; }
     .chord-token { color: #ffd54f; font-weight: bold; background: #2c2614; padding: 1px 6px; border-radius: 4px; margin: 0 2px; border: 1px solid #52451e; }
     .chord-line-above { color: #ffd54f; font-weight: bold; white-space: pre-wrap; margin-bottom: -4px; }
     .lyric-line { white-space: pre-wrap; }
 
-    /* Modals */
     .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 110; align-items: center; justify-content: center; padding: 16px; }
     .modal-backdrop.open { display: flex; }
     .modal-box { background: #1e1e1e; border: 1px solid #444; border-radius: 8px; width: 100%; max-width: 720px; padding: 18px; display: flex; flex-direction: column; gap: 10px; max-height: 92vh; overflow-y: auto; }
     .modal-box input, .modal-box textarea { width: 100%; background: #121212; border: 1px solid #444; color: #fff; padding: 10px; border-radius: 5px; font-size: 0.95em; user-select: text; -webkit-user-select: text; }
     .modal-box textarea { height: 220px; font-family: 'Courier New', monospace; line-height: 1.5; resize: vertical; }
 
-    /* Buttons & Lists */
     button, a.web-link { background: #2b579a; color: white; border: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.82em; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
     button:hover, a.web-link:hover { background: #3a6fc4; }
     button.secondary { background: #333; }
@@ -212,14 +200,12 @@
     #song-list li { padding: 8px; background: #2a2a2a; margin-bottom: 6px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 5px; border: 1px solid transparent; }
     #song-list li:hover { background: #323232; }
     #song-list li.active { background: #2b579a; border-color: #5c92e6; }
-    #song-list li.drag-over { border-top: 2px solid #4caf50; }
     .song-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85em; }
     .type-badge { font-size: 0.65em; padding: 2px 5px; border-radius: 3px; font-weight: bold; text-transform: uppercase; }
     .type-pdf { background: #b71c1c; color: #fff; }
     .type-img { background: #1565c0; color: #fff; }
     .type-chord { background: #ef6c00; color: #fff; }
     .type-txt { background: #5e35b1; color: #fff; }
-    .midi-tag { font-size: 0.65em; background: #444; padding: 2px 4px; border-radius: 3px; white-space: nowrap; }
     .item-controls { display: flex; gap: 3px; }
     .empty-state { text-align: center; color: #888; max-width: 440px; padding: 24px; line-height: 1.6; }
 
@@ -250,7 +236,7 @@
     body.stage-mode #exit-stage-btn { display: inline-flex; }
 
     .chord-sheet-view.fit-screen-active { max-width: 100%; width: 100%; min-height: auto; overflow-x: hidden; }
-    .chord-sheet-view.fit-screen-active.two-cols #chord-body { column-count: 2; column-gap: 14px; }
+    .chord-sheet-view.fit-screen-active.two-cols #chord-body { column-count: 2; column-gap: 18px; }
     .chord-sheet-view.fit-screen-active.two-cols .lyric-line,
     .chord-sheet-view.fit-screen-active.two-cols .chord-line-above { break-inside: avoid; }
 
@@ -267,14 +253,12 @@
 <div id="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
 <div id="toast-container" aria-live="polite"></div>
 
-<!-- SIDEBAR -->
 <aside id="sidebar">
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
     <h2 style="margin: 0; font-size: 1.05em;">🎹 Genos2 Notenpult Pro</h2>
     <button type="button" class="secondary" style="padding:4px 10px; min-height:32px;" onclick="toggleSidebar(false)">✕ Đóng</button>
   </div>
 
-  <!-- Cảnh báo fallback khi trình duyệt chặn localStorage / IndexedDB -->
   <div id="storage-fallback-banner"></div>
 
   <div id="midi-status" style="display:flex; flex-direction:column; gap:4px;">
@@ -282,10 +266,8 @@
       <span id="midi-status-text" style="flex:1; min-width:0; line-height:1.35;">Sẵn sàng kết nối MIDI</span>
       <button type="button" class="web-btn" id="midi-reconnect-btn" style="padding:4px 8px; min-height:30px; font-size:0.78em; flex-shrink:0;" onclick="initMIDI(true)">🔌 Kết nối</button>
     </div>
-    <div id="midi-live-log" style="font-size:0.72em; color:#90caf9; font-family:monospace; display:none; background:#141414; padding:3px 6px; border-radius:4px; border:1px solid #333;"></div>
   </div>
 
-  <!-- Supabase Cloud -->
   <div class="web-search-box" id="supabase-sync-box" style="border-color:#2e7d32; margin-bottom:6px; padding:6px 8px;">
     <div class="collapse-header" onclick="toggleSectionCollapse('sb-body', 'sb-collapse-btn')">
       <span style="font-size:0.78em; color:#a5d6a7; font-weight:600;">☁️ Supabase Cloud</span>
@@ -305,7 +287,6 @@
     </div>
   </div>
 
-  <!-- Tra cứu hợp âm web -->
   <div class="web-search-box" style="margin-bottom:6px; padding:6px 8px;">
     <div class="collapse-header" onclick="toggleSectionCollapse('web-chord-body', 'web-chord-btn')">
       <span style="font-size:0.78em; color:#ccc; font-weight:600;">🌐 Tra cứu Hợp Âm Web</span>
@@ -320,7 +301,6 @@
     </div>
   </div>
 
-  <!-- Nhóm Setlist & Setlist -->
   <div class="setlist-group-row">
     <select id="setlist-group-select" onchange="onSetlistGroupChange(this.value)"></select>
     <button type="button" class="web-btn" onclick="createNewSetlistGroup()" title="Tạo Nhóm Setlist mới">+ Nhóm</button>
@@ -337,7 +317,6 @@
     <button type="button" class="danger" onclick="deleteCurrentSetlist()" title="Xóa Setlist">🗑</button>
   </div>
 
-  <!-- Tải file & Hợp âm -->
   <div class="btn-group">
     <div class="setlist-bar" style="margin-bottom:2px;">
       <select id="upload-group-mode" onchange="onUploadGroupModeChange()">
@@ -352,7 +331,6 @@
       <input type="file" id="file-input" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain,.pdf,.jpg,.jpeg,.png,.txt" multiple style="display:none;">
       <input type="file" id="folder-input" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain,.pdf,.jpg,.jpeg,.png,.txt" webkitdirectory directory multiple style="display:none;">
       <input type="file" id="txt-split-file-input" accept="text/plain,.txt" style="display:none;">
-      <input type="file" id="attach-sheet-note-input" accept="application/pdf,image/jpeg,image/png,image/webp,.pdf,.jpg,.jpeg,.png" style="display:none;">
       <button type="button" onclick="document.getElementById('file-input').click()">📄 + Tải File</button>
       <button type="button" class="secondary" onclick="document.getElementById('folder-input').click()">📁 + Thư mục</button>
     </div>
@@ -384,7 +362,6 @@
     </div>
   </div>
 
-  <!-- Bộ lọc & Sao lưu -->
   <div class="library-filter-box" id="library-filter-box">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
       <span style="font-size:0.82em; color:#ffd54f; font-weight:700;">📕 Tìm PDF & Sheet (<span id="filtered-song-count">0</span>)</span>
@@ -423,7 +400,6 @@
 
 <button type="button" id="exit-stage-btn" onclick="toggleFullscreen()">⚙ Thanh công cụ</button>
 
-<!-- MAIN VIEWER -->
 <main id="main">
   <div id="topbar">
     <div class="topbar-group">
@@ -640,7 +616,7 @@
     key: 'sb_publishable_0OPJyZ1FNsUTGtHErZdHhQ_O-9MpXoh'
   };
 
-  // ================= LỚP LƯU TRỮ CÓ FALLBACK KHI BỊ CHẶN (TRACKING PREVENTION) =================
+  // ================= LỚP LƯU TRỮ CÓ FALLBACK KHI BỊ CHẶN =================
   const DB_NAME = 'Genos2NotenpultDB';
   const DB_VERSION = 1;
   const LS_PREFIX = 'genos2_fallback_';
@@ -653,7 +629,7 @@
       state: new Map(),
       files: new Map()
     },
-    activeMode: 'indexeddb', // 'indexeddb' | 'localstorage' | 'memory'
+    activeMode: 'indexeddb',
 
     showToast(message, level = 'info') {
       const container = document.getElementById('toast-container');
@@ -679,9 +655,9 @@
       }
       banner.classList.add('visible');
       if (this.activeMode === 'localstorage') {
-        banner.textContent = '⚠️ Trình duyệt chặn IndexedDB (Tracking Prevention): Đang lưu tạm qua localStorage. Nên bật đồng bộ Supabase Cloud hoặc Export JSON định kỳ.';
+        banner.textContent = '⚠️ Trình duyệt chặn IndexedDB: Đang lưu tạm qua localStorage. Nên bật đồng bộ Supabase Cloud hoặc Export JSON định kỳ.';
       } else {
-        banner.textContent = '⚠️ Tracking Prevention chặn cả IndexedDB & localStorage: Đang chạy trên bộ nhớ phiên (RAM). Hãy dùng Supabase Cloud hoặc Export JSON để giữ dữ liệu sau khi đóng tab.';
+        banner.textContent = '⚠️ Trình duyệt chặn cả IndexedDB & localStorage: Đang chạy trên bộ nhớ phiên (RAM). Hãy dùng Supabase Cloud hoặc Export JSON để giữ dữ liệu.';
       }
     },
 
@@ -905,14 +881,8 @@
   let currentTranspose = 0;
   let editingChordSongId = null;
   let currentBlobUrl = null;
-  let secondaryBlobUrl = null;
   let autoFitWholeSong = true;
   let dualPageEnabled = false;
-  let activeChordSubView = 'text';
-  let attachedPdfDoc = null;
-  let attachedPageNum = 1;
-  let attachedTotalPages = 1;
-  let pdfChordSubView = 'pdf';
   let bulkSelectMode = false;
   let selectedSongIds = new Set();
 
@@ -937,7 +907,7 @@
     return String(str || '')
       .toLowerCase()
       .normalize('NFD')
-      .replace(/[̀-ͯ]/g, '')
+      .replace(/[\u0300-\u036f]/g, '')
       .replace(/đ/g, 'd');
   }
 
@@ -946,7 +916,16 @@
     PRESET_SETLIST_GROUPS.forEach((g) => {
       if (!appState.setlistGroups.includes(g)) appState.setlistGroups.push(g);
     });
-    Object.values(appState.setlists || {}).forEach((sl) => {
+    if (!appState.setlists || typeof appState.setlists !== 'object' || !Object.keys(appState.setlists).length) {
+      appState.setlists = {
+        'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] }
+      };
+    }
+    if (!appState.setlists[appState.currentSetlistId]) {
+      appState.currentSetlistId = Object.keys(appState.setlists)[0];
+    }
+    Object.values(appState.setlists).forEach((sl) => {
+      sl.songs = Array.isArray(sl.songs) ? sl.songs : [];
       if (!sl.group || !sl.group.trim()) {
         const lower = (sl.name || '').toLowerCase();
         if (lower.includes('guitar') || lower.includes('classic')) sl.group = '🎸 Nhóm Đàn Guitar Classic';
@@ -959,10 +938,7 @@
   }
 
   function getCurrentSetlist() {
-    if (!appState.setlists[appState.currentSetlistId]) {
-      const keys = Object.keys(appState.setlists);
-      appState.currentSetlistId = keys[0];
-    }
+    ensureSetlistGroupsInitialized();
     return appState.setlists[appState.currentSetlistId];
   }
 
@@ -1099,7 +1075,8 @@
     const select = document.getElementById('setlist-select');
     if (!select) return;
     select.innerHTML = '';
-    getFilteredSetlistsByGroup().forEach((sl) => {
+    const lists = getFilteredSetlistsByGroup();
+    lists.forEach((sl) => {
       const opt = document.createElement('option');
       opt.value = sl.id;
       opt.textContent = `${sl.name} (${sl.songs.length})`;
@@ -1338,7 +1315,6 @@
     e.target.value = '';
   });
 
-  // Chord modal & Transpose
   function openChordModal(editSong = null) {
     if (editSong) {
       editingChordSongId = editSong.id;
@@ -1404,7 +1380,6 @@
     StorageEngine.showToast('Đã lưu sheet hợp âm.');
   }
 
-  // TXT Split
   let parsedSplitSongs = [];
   function openTxtSplitModal(initialText = '') {
     document.getElementById('txt-split-raw').value = initialText || '';
@@ -1427,9 +1402,7 @@
   });
 
   function parseMultiSongTxt(rawText, mode = 'auto') {
-    const text = (rawText || '').replace(/
-/g, '
-').trim();
+    const text = (rawText || '').replace(/\r\n/g, '\n').trim();
     if (!text) return [];
     const hasDelimiter = /^\s*(?:={3,}|-{3,}|\*{3,}|#{2,})\s*$/m.test(text);
     const hasNumbered = /^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+[A-ZÀ-Ỹ])/im.test(text);
@@ -1438,15 +1411,12 @@
     let chunks = [];
     if (eff === 'delimiter') chunks = text.split(/^\s*(?:={3,}|-{3,}|\*{3,}|#{2,}).*$/m);
     else if (eff === 'numbered') chunks = text.split(/(?=^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+))/im);
-    else chunks = text.split(/
-{3,}/);
+    else chunks = text.split(/\n{3,}/);
 
     return chunks.map((c) => c.trim()).filter(Boolean).map((cleaned, idx) => {
-      const lines = cleaned.split('
-');
+      const lines = cleaned.split('\n');
       const title = lines[0].trim().replace(/^(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+)/i, '').trim() || `Bài ${idx + 1}`;
-      return { title, chordText: lines.slice(1).join('
-').trim() || cleaned };
+      return { title, chordText: lines.slice(1).join('\n').trim() || cleaned };
     });
   }
 
@@ -1497,8 +1467,7 @@
   }
 
   function formatChordSheetHtml(rawText, semitones) {
-    return (rawText || '').split(/?
-/).map((line) => {
+    return (rawText || '').split(/\r?\n/).map((line) => {
       if (/\[[A-G][#b]?[^\]]*\]/.test(line)) {
         const highlighted = escapeHtml(line).replace(/\[([A-G][#b]?[^\]]*)\]/g, (_, ch) =>
           `<span class="chord-token">${transposeChordName(ch, semitones)}</span>`
@@ -1507,7 +1476,7 @@
       }
       const trimmed = line.trim();
       if (trimmed.length > 0 && /^([A-G][#b]?(m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*\s*)+$/.test(trimmed)) {
-        const transposed = line.replace(/([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)/g, (m) =>
+        const transposed = line.replace(/\b([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)\b/g, (m) =>
           transposeChordName(m, semitones)
         );
         return `<div class="chord-line-above">${escapeHtml(transposed)}</div>`;
@@ -1534,7 +1503,6 @@
     const wrapper = document.getElementById('content-wrapper');
     const pageControls = document.getElementById('page-controls');
     if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
-    if (secondaryBlobUrl) { URL.revokeObjectURL(secondaryBlobUrl); secondaryBlobUrl = null; }
     currentPdfDoc = null;
     totalPages = 1;
 
@@ -1718,7 +1686,10 @@
     document.getElementById('dual-page-btn').classList.toggle('active-btn', dualPageEnabled);
     const wrapper = document.getElementById('content-wrapper');
     const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
-    if (!song) return;
+    if (!song) {
+      StorageEngine.showToast(dualPageEnabled ? 'Đã bật chế độ 2 Trang' : 'Đã tắt chế độ 2 Trang');
+      return;
+    }
 
     if (song.type === 'pdf' && currentPdfDoc) {
       await renderPdfPage(currentPageNum);
@@ -2025,9 +1996,7 @@
     const src = getCurrentSetlist();
     const others = Object.values(appState.setlists).filter((s) => s.id !== src.id);
     if (!others.length) return;
-    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:
-` + others.map((b, i) => `${i + 1}. ${b.name}`).join('
-'), '1');
+    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:\n` + others.map((b, i) => `${i + 1}. ${b.name}`).join('\n'), '1');
     const idx = parseInt(pick, 10) - 1;
     if (idx < 0 || idx >= others.length) return;
     const dst = others[idx];
@@ -2607,17 +2576,21 @@
 
   // ================= KHỞI ĐỘNG =================
   window.addEventListener('DOMContentLoaded', async () => {
-    await StorageEngine.init();
-    const saved = await dbGet('state', 'appState');
-    if (saved && saved.setlists) {
-      appState = saved;
+    try {
+      await StorageEngine.init();
+      const saved = await dbGet('state', 'appState');
+      if (saved && saved.setlists) {
+        appState = saved;
+      }
+      ensureSetlistGroupsInitialized();
+      renderSetlistSelect();
+      renderSongList();
+      updatePedalTagsUI();
+      initMIDI();
+      loadSupabaseSettingsUI();
+    } catch (err) {
+      StorageEngine.showToast('Lỗi khởi tạo: ' + err.message, 'error');
     }
-    ensureSetlistGroupsInitialized();
-    renderSetlistSelect();
-    renderSongList();
-    updatePedalTagsUI();
-    initMIDI();
-    loadSupabaseSettingsUI();
 
     window.addEventListener('keydown', (e) => {
       if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
@@ -2627,4 +2600,4 @@
   });
 </script>
 </body>
-</html>
+</html>'''
