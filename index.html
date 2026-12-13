@@ -888,4 +888,1689 @@
     currentSetlistId: 'default',
     setlistGroups: [...PRESET_SETLIST_GROUPS],
     setlists: {
-      'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs:
+      'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] }
+    },
+    midiControls: { prev: null, next: null },
+    supabaseConfig: null
+  };
+
+  let activeSetlistGroupFilter = '__all__';
+  let activeTypeFilter = 'all';
+  let activeSearchScope = 'current';
+  let activeSongId = null;
+  let currentPdfDoc = null;
+  let currentPageNum = 1;
+  let totalPages = 1;
+  let zoomScale = 1.0;
+  let currentTranspose = 0;
+  let editingChordSongId = null;
+  let currentBlobUrl = null;
+  let secondaryBlobUrl = null;
+  let autoFitWholeSong = true;
+  let dualPageEnabled = false;
+  let activeChordSubView = 'text';
+  let attachedPdfDoc = null;
+  let attachedPageNum = 1;
+  let attachedTotalPages = 1;
+  let pdfChordSubView = 'pdf';
+  let bulkSelectMode = false;
+  let selectedSongIds = new Set();
+
+  let bpm = 120;
+  let metroInterval = null;
+  let audioCtx = null;
+  let learnMode = null;
+
+  let sbClient = null;
+  let sbEnabled = false;
+  let sbRoomId = 'genos2_default_room';
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+  }
+
+  function ensureSetlistGroupsInitialized() {
+    appState.setlistGroups = Array.isArray(appState.setlistGroups) ? appState.setlistGroups : [];
+    PRESET_SETLIST_GROUPS.forEach((g) => {
+      if (!appState.setlistGroups.includes(g)) appState.setlistGroups.push(g);
+    });
+    Object.values(appState.setlists || {}).forEach((sl) => {
+      if (!sl.group || !sl.group.trim()) {
+        const lower = (sl.name || '').toLowerCase();
+        if (lower.includes('guitar') || lower.includes('classic')) sl.group = '🎸 Nhóm Đàn Guitar Classic';
+        else if (lower.includes('keyboard') || lower.includes('style') || lower.includes('học')) sl.group = '🎹 Sách Học Đàn Keyboard';
+        else if (lower.includes('favorit') || lower.includes('hát')) sl.group = FAVORIT_GROUP_NAME;
+        else sl.group = '🎼 Nhạc Bản Để Đàn (Band / Sheet)';
+      }
+      if (!appState.setlistGroups.includes(sl.group)) appState.setlistGroups.push(sl.group);
+    });
+  }
+
+  function getCurrentSetlist() {
+    if (!appState.setlists[appState.currentSetlistId]) {
+      const keys = Object.keys(appState.setlists);
+      appState.currentSetlistId = keys[0];
+    }
+    return appState.setlists[appState.currentSetlistId];
+  }
+
+  async function saveAppState(options = {}) {
+    const { syncCloud = true, silent = false } = options;
+    ensureSetlistGroupsInitialized();
+    const persisted = await dbPut('state', 'appState', appState);
+    if (!persisted && !silent && StorageEngine.activeMode === 'memory') {
+      StorageEngine.showToast('Đã cập nhật trên RAM (bộ nhớ trình duyệt đang bị chặn).', 'warn');
+    }
+    if (syncCloud && sbEnabled) {
+      await pushStateToSupabase();
+    }
+  }
+
+  // ================= UI & NAVIGATION =================
+  function isCompactTabletScreen() { return window.innerWidth <= 1180; }
+
+  function toggleSidebar(forceOpen = null) {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (!sb) return;
+    const willBeHidden = forceOpen === null ? !sb.classList.contains('hidden') : !forceOpen;
+    sb.classList.toggle('hidden', willBeHidden);
+    if (bd) bd.classList.toggle('visible', !willBeHidden && isCompactTabletScreen());
+    setTimeout(() => { if (currentPdfDoc && activeSongId) renderPdfPage(currentPageNum); }, 260);
+  }
+
+  function toggleSectionCollapse(bodyId, btnId) {
+    const body = document.getElementById(bodyId);
+    const btn = document.getElementById(btnId);
+    if (!body) return;
+    const collapsed = body.classList.toggle('collapsed');
+    if (btn) btn.textContent = collapsed ? 'Mở' : 'Thu gọn';
+  }
+
+  function toggleNotesPanel() {
+    document.getElementById('notes-panel').classList.toggle('open');
+  }
+
+  function toggleFullscreen() {
+    const isStage = document.body.classList.toggle('stage-mode');
+    if (isStage) {
+      toggleSidebar(false);
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else if (document.exitFullscreen && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setTimeout(() => {
+      if (currentPdfDoc && activeSongId) renderPdfPage(currentPageNum);
+      else fitWholeChordSheetToScreen();
+    }, 120);
+  }
+
+  // ================= NHÓM SETLIST & SETLIST =================
+  function renderSetlistGroupSelect() {
+    ensureSetlistGroupsInitialized();
+    const sel = document.getElementById('setlist-group-select');
+    if (!sel) return;
+    const allLists = Object.values(appState.setlists || {});
+    sel.innerHTML = '';
+
+    const optAll = document.createElement('option');
+    optAll.value = '__all__';
+    optAll.textContent = `🗂 Tất cả Nhóm (${allLists.length} Setlist)`;
+    optAll.selected = activeSetlistGroupFilter === '__all__';
+    sel.appendChild(optAll);
+
+    appState.setlistGroups.forEach((grp) => {
+      const cnt = allLists.filter((s) => s.group === grp).length;
+      const opt = document.createElement('option');
+      opt.value = grp;
+      opt.textContent = `${grp} (${cnt})`;
+      opt.selected = activeSetlistGroupFilter === grp;
+      sel.appendChild(opt);
+    });
+  }
+
+  function getFilteredSetlistsByGroup() {
+    ensureSetlistGroupsInitialized();
+    const allLists = Object.values(appState.setlists || {});
+    if (!activeSetlistGroupFilter || activeSetlistGroupFilter === '__all__') return allLists;
+    return allLists.filter((s) => s.group === activeSetlistGroupFilter);
+  }
+
+  async function onSetlistGroupChange(grpVal) {
+    activeSetlistGroupFilter = grpVal || '__all__';
+    renderSetlistSelect();
+    const visibleLists = getFilteredSetlistsByGroup();
+    if (visibleLists.length > 0 && !visibleLists.some((s) => s.id === appState.currentSetlistId)) {
+      appState.currentSetlistId = visibleLists[0].id;
+      await saveAppState();
+      renderSetlistSelect();
+    }
+    renderSongList();
+  }
+
+  async function createNewSetlistGroup() {
+    ensureSetlistGroupsInitialized();
+    const name = prompt('Nhập tên Nhóm Setlist mới:', FAVORIT_GROUP_NAME);
+    if (!name || !name.trim()) return;
+    const clean = name.trim();
+    if (!appState.setlistGroups.includes(clean)) appState.setlistGroups.push(clean);
+    activeSetlistGroupFilter = clean;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tạo nhóm "${clean}"`);
+  }
+
+  async function renameActiveOrSelectedSetlistGroup() {
+    ensureSetlistGroupsInitialized();
+    const curSl = getCurrentSetlist();
+    const oldName = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+      ? activeSetlistGroupFilter
+      : (curSl && curSl.group) || appState.setlistGroups[0];
+    if (!oldName) return;
+    const newNameRaw = prompt('Đổi tên nhóm:', oldName);
+    if (!newNameRaw || !newNameRaw.trim() || newNameRaw.trim() === oldName) return;
+    const newName = newNameRaw.trim();
+    if (!appState.setlistGroups.includes(newName)) appState.setlistGroups.push(newName);
+    Object.values(appState.setlists || {}).forEach((sl) => { if (sl.group === oldName) sl.group = newName; });
+    if (activeSetlistGroupFilter === oldName) activeSetlistGroupFilter = newName;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã đổi tên nhóm thành "${newName}"`);
+  }
+
+  function renderSetlistSelect() {
+    renderSetlistGroupSelect();
+    const select = document.getElementById('setlist-select');
+    if (!select) return;
+    select.innerHTML = '';
+    getFilteredSetlistsByGroup().forEach((sl) => {
+      const opt = document.createElement('option');
+      opt.value = sl.id;
+      opt.textContent = `${sl.name} (${sl.songs.length})`;
+      opt.selected = sl.id === appState.currentSetlistId;
+      select.appendChild(opt);
+    });
+  }
+
+  async function switchSetlist(id) {
+    appState.currentSetlistId = id;
+    await saveAppState({ syncCloud: false });
+    renderSongList();
+  }
+
+  async function createNewSetlist() {
+    const name = prompt('Nhập tên Setlist mới:', 'Setlist Biểu Diễn');
+    if (!name || !name.trim()) return;
+    ensureSetlistGroupsInitialized();
+    const id = 'sl_' + Date.now();
+    const grp = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+      ? activeSetlistGroupFilter
+      : '🎼 Nhạc Bản Để Đàn (Band / Sheet)';
+    appState.setlists[id] = { id, name: name.trim(), group: grp, songs: [] };
+    appState.currentSetlistId = id;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tạo Setlist "${name.trim()}"`);
+  }
+
+  async function renameCurrentSetlist() {
+    const sl = getCurrentSetlist();
+    const name = prompt('Đổi tên Setlist:', sl.name);
+    if (!name || !name.trim()) return;
+    sl.name = name.trim();
+    await saveAppState();
+    renderSetlistSelect();
+  }
+
+  async function deleteCurrentSetlist() {
+    const keys = Object.keys(appState.setlists);
+    if (keys.length <= 1) {
+      StorageEngine.showToast('Không thể xóa Setlist duy nhất.', 'warn');
+      return;
+    }
+    const sl = getCurrentSetlist();
+    if (!confirm(`Xóa Setlist "${sl.name}" và các bài hát trong đó?`)) return;
+    for (const s of sl.songs) {
+      if (s.fileId) await dbDelete('files', s.fileId);
+    }
+    delete appState.setlists[sl.id];
+    appState.currentSetlistId = Object.keys(appState.setlists)[0];
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  // ================= GROUP MANAGER MODAL =================
+  let groupManagerSelectedSlIds = new Set();
+
+  function openSetlistGroupManagerModal() {
+    ensureSetlistGroupsInitialized();
+    const cur = getCurrentSetlist();
+    groupManagerSelectedSlIds = new Set(cur && cur.id ? [cur.id] : []);
+    document.getElementById('gm-status').textContent = '';
+    renderGroupManagerModalUI();
+    document.getElementById('setlist-group-manager-modal').classList.add('open');
+  }
+
+  function closeSetlistGroupManagerModal() {
+    document.getElementById('setlist-group-manager-modal').classList.remove('open');
+  }
+
+  function renderGroupManagerModalUI() {
+    ensureSetlistGroupsInitialized();
+    const allLists = Object.values(appState.setlists || {});
+    const targetSel = document.getElementById('gm-target-group-select');
+    if (targetSel) {
+      targetSel.innerHTML = appState.setlistGroups.map((g) => {
+        const cnt = allLists.filter((s) => s.group === g).length;
+        return `<option value="${escapeHtml(g)}">${escapeHtml(g)} (${cnt})</option>`;
+      }).join('');
+    }
+    const listBox = document.getElementById('gm-setlist-checklist');
+    if (listBox) {
+      listBox.innerHTML = allLists.map((sl) => {
+        const checked = groupManagerSelectedSlIds.has(sl.id) ? 'checked' : '';
+        return `
+          <label style="display:flex; align-items:center; gap:8px; padding:6px 8px; background:#1e1e1e; border-radius:5px; cursor:pointer; font-size:0.85em;">
+            <input type="checkbox" ${checked} onchange="if(this.checked) groupManagerSelectedSlIds.add('${escapeHtml(sl.id)}'); else groupManagerSelectedSlIds.delete('${escapeHtml(sl.id)}');">
+            <span style="flex:1; font-weight:600;">${escapeHtml(sl.name)}</span>
+            <small style="color:#ffd54f;">${escapeHtml(sl.group || '')}</small>
+          </label>`;
+      }).join('');
+    }
+    const mgBox = document.getElementById('gm-groups-manage-list');
+    if (mgBox) {
+      mgBox.innerHTML = appState.setlistGroups.map((g) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 8px; background:#171717; border-radius:5px; font-size:0.82em;">
+          <span>${escapeHtml(g)}</span>
+          <button type="button" class="secondary" style="padding:3px 7px;" onclick="renameGroupDirect('${escapeHtml(g)}')">✎</button>
+        </div>`).join('');
+    }
+  }
+
+  async function renameGroupDirect(oldName) {
+    const next = prompt('Đổi tên nhóm:', oldName);
+    if (!next || !next.trim() || next.trim() === oldName) return;
+    const clean = next.trim();
+    if (!appState.setlistGroups.includes(clean)) appState.setlistGroups.push(clean);
+    Object.values(appState.setlists || {}).forEach((sl) => { if (sl.group === oldName) sl.group = clean; });
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+  }
+
+  async function gmCreateAndSelectNewGroup() {
+    const inp = document.getElementById('gm-new-group-input');
+    const name = inp ? inp.value.trim() : '';
+    if (!name) return;
+    ensureSetlistGroupsInitialized();
+    if (!appState.setlistGroups.includes(name)) appState.setlistGroups.push(name);
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+    document.getElementById('gm-target-group-select').value = name;
+  }
+
+  async function gmApplyMoveSetlistsToGroup() {
+    const targetGroup = document.getElementById('gm-target-group-select').value;
+    if (!targetGroup || groupManagerSelectedSlIds.size === 0) return;
+    groupManagerSelectedSlIds.forEach((id) => {
+      if (appState.setlists[id]) appState.setlists[id].group = targetGroup;
+    });
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+    document.getElementById('gm-status').textContent = `✅ Đã chuyển ${groupManagerSelectedSlIds.size} Setlist sang "${targetGroup}".`;
+  }
+
+  // ================= UPLOAD FILE / FOLDER / CHORD / TXT SPLIT =================
+  function onUploadGroupModeChange() {
+    const mode = document.getElementById('upload-group-mode').value;
+    const nameInp = document.getElementById('upload-group-name');
+    nameInp.style.display = mode === 'current' ? 'none' : 'block';
+    if (mode === 'songbook_new') nameInp.placeholder = 'Tên Song Book mới...';
+    if (mode === 'rhythm_group') nameInp.placeholder = 'Tên Điệu (vd: Bolero)...';
+  }
+
+  function resolveTargetSetlistForUpload(files, isFolder = false) {
+    const mode = document.getElementById('upload-group-mode').value;
+    let customName = document.getElementById('upload-group-name').value.trim();
+    if (mode === 'songbook_new' || isFolder) {
+      if (!customName && isFolder && files[0] && files[0].webkitRelativePath) {
+        customName = files[0].webkitRelativePath.split('/')[0].trim();
+      }
+      if (customName) {
+        const existing = Object.values(appState.setlists).find((s) => s.name.toLowerCase() === customName.toLowerCase());
+        if (existing) {
+          appState.currentSetlistId = existing.id;
+          return existing;
+        }
+        const newId = 'sl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+        const newSl = { id: newId, name: customName, group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] };
+        appState.setlists[newId] = newSl;
+        appState.currentSetlistId = newId;
+        return newSl;
+      }
+    }
+    return getCurrentSetlist();
+  }
+
+  function detectRhythmForFile(file, fallbackRhythm) {
+    if (fallbackRhythm) return fallbackRhythm;
+    const base = file.name.replace(/\.[^/.]+$/, '');
+    const m = base.match(/\[([^\]]+)\]\s*$/);
+    if (m && m[1].trim()) return m[1].trim();
+    return '';
+  }
+
+  async function handleBatchFilesUpload(files, isFolder = false) {
+    const validFiles = Array.from(files || []).filter((f) => {
+      const n = f.name.toLowerCase();
+      return f.type === 'application/pdf' || f.type === 'text/plain' || (f.type && f.type.startsWith('image/'))
+        || n.endsWith('.pdf') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.png') || n.endsWith('.webp') || n.endsWith('.txt');
+    });
+    if (!validFiles.length) return;
+
+    const mode = document.getElementById('upload-group-mode').value;
+    const customGroupName = document.getElementById('upload-group-name').value.trim();
+    const sl = resolveTargetSetlistForUpload(validFiles, isFolder);
+    let lastId = null;
+
+    for (const file of validFiles) {
+      const lower = file.name.toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isTxt = !isPdf && (file.type === 'text/plain' || lower.endsWith('.txt'));
+      const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const songId = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const buffer = await file.arrayBuffer();
+      const mimeType = isPdf ? 'application/pdf' : (isTxt ? 'text/plain' : (file.type || 'image/jpeg'));
+
+      await dbPut('files', fileId, { data: buffer, mimeType });
+      const cloudPath = sbEnabled ? await uploadFileToSupabaseStorage(fileId, buffer, mimeType, isPdf ? 'pdf' : (isTxt ? 'txt' : 'jpg')) : null;
+      const rhythm = detectRhythmForFile(file, mode === 'rhythm_group' ? customGroupName : '');
+      const textContent = isTxt ? new TextDecoder('utf-8').decode(buffer) : undefined;
+
+      sl.songs.push({
+        id: songId,
+        title: file.name.replace(/\.[^/.]+$/, ''),
+        type: isPdf ? 'pdf' : (isTxt ? 'txt' : 'image'),
+        fileId,
+        cloudPath,
+        chordText: textContent,
+        chordRhythm: rhythm || undefined,
+        midi: null,
+        notes: { style: rhythm || '', bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: '' }
+      });
+      lastId = songId;
+    }
+
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    if (lastId) openSong(lastId);
+    StorageEngine.showToast(`Đã tải ${validFiles.length} file vào "${sl.name}"`);
+  }
+
+  document.getElementById('file-input').addEventListener('change', async (e) => {
+    await handleBatchFilesUpload(e.target.files, false);
+    e.target.value = '';
+  });
+  document.getElementById('folder-input').addEventListener('change', async (e) => {
+    await handleBatchFilesUpload(e.target.files, true);
+    e.target.value = '';
+  });
+
+  // Chord modal & Transpose
+  function openChordModal(editSong = null) {
+    if (editSong) {
+      editingChordSongId = editSong.id;
+      document.getElementById('chord-title-input').value = editSong.title || '';
+      document.getElementById('chord-key-input').value = editSong.chordKey || '';
+      document.getElementById('chord-rhythm-input').value = editSong.chordRhythm || '';
+      document.getElementById('chord-content-input').value = editSong.chordText || '';
+    } else {
+      editingChordSongId = null;
+      const qEl = document.getElementById('web-search-query');
+      document.getElementById('chord-title-input').value = qEl ? qEl.value.trim() : '';
+      document.getElementById('chord-key-input').value = '';
+      document.getElementById('chord-rhythm-input').value = '';
+      document.getElementById('chord-content-input').value = '';
+    }
+    document.getElementById('chord-modal').classList.add('open');
+  }
+
+  function closeChordModal() {
+    document.getElementById('chord-modal').classList.remove('open');
+    editingChordSongId = null;
+  }
+
+  async function saveChordSheet() {
+    const title = document.getElementById('chord-title-input').value.trim() || 'Bài hát chưa đặt tên';
+    const chordKey = document.getElementById('chord-key-input').value.trim();
+    const chordRhythm = document.getElementById('chord-rhythm-input').value.trim();
+    const chordText = document.getElementById('chord-content-input').value;
+    if (!chordText.trim()) {
+      StorageEngine.showToast('Vui lòng nhập nội dung hợp âm / lời bài hát.', 'warn');
+      return;
+    }
+
+    const sl = getCurrentSetlist();
+    let targetId = editingChordSongId;
+    if (editingChordSongId) {
+      const existing = sl.songs.find((s) => s.id === editingChordSongId);
+      if (existing) {
+        existing.title = title;
+        existing.chordKey = chordKey;
+        existing.chordRhythm = chordRhythm;
+        existing.chordText = chordText;
+      }
+    } else {
+      targetId = 'song_' + Date.now();
+      sl.songs.push({
+        id: targetId,
+        title,
+        type: 'chord',
+        chordKey,
+        chordRhythm,
+        chordText,
+        midi: null,
+        notes: { style: chordRhythm, bank: '', reg: '', tempo: '', memo: chordKey ? `Tông: ${chordKey}` : '' }
+      });
+    }
+
+    await saveAppState();
+    closeChordModal();
+    renderSetlistSelect();
+    renderSongList();
+    if (targetId) openSong(targetId);
+    StorageEngine.showToast('Đã lưu sheet hợp âm.');
+  }
+
+  // TXT Split
+  let parsedSplitSongs = [];
+  function openTxtSplitModal(initialText = '') {
+    document.getElementById('txt-split-raw').value = initialText || '';
+    document.getElementById('txt-split-modal').classList.add('open');
+    previewTxtSplit();
+  }
+  function openTxtSplitModalFromActive() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    openTxtSplitModal(song && song.chordText ? song.chordText : '');
+  }
+  function closeTxtSplitModal() {
+    document.getElementById('txt-split-modal').classList.remove('open');
+  }
+  document.getElementById('txt-split-file-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    document.getElementById('txt-split-raw').value = await f.text();
+    previewTxtSplit();
+    e.target.value = '';
+  });
+
+  function parseMultiSongTxt(rawText, mode = 'auto') {
+    const text = (rawText || '').replace(/\r\n/g, '\n').trim();
+    if (!text) return [];
+    const hasDelimiter = /^\s*(?:={3,}|-{3,}|\*{3,}|#{2,})\s*$/m.test(text);
+    const hasNumbered = /^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+[A-ZÀ-Ỹ])/im.test(text);
+    const eff = mode === 'auto' ? (hasDelimiter ? 'delimiter' : (hasNumbered ? 'numbered' : 'blank2')) : mode;
+
+    let chunks = [];
+    if (eff === 'delimiter') chunks = text.split(/^\s*(?:={3,}|-{3,}|\*{3,}|#{2,}).*$/m);
+    else if (eff === 'numbered') chunks = text.split(/(?=^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+))/im);
+    else chunks = text.split(/\n{3,}/);
+
+    return chunks.map((c, idx) => c.trim()).filter(Boolean).map((cleaned, idx) => {
+      const lines = cleaned.split('\n');
+      const title = lines[0].trim().replace(/^(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+)/i, '').trim() || `Bài ${idx + 1}`;
+      return { title, chordText: lines.slice(1).join('\n').trim() || cleaned };
+    });
+  }
+
+  function previewTxtSplit() {
+    parsedSplitSongs = parseMultiSongTxt(
+      document.getElementById('txt-split-raw').value,
+      document.getElementById('txt-split-mode').value
+    );
+    document.getElementById('txt-split-count-badge').textContent = `${parsedSplitSongs.length} bài`;
+    document.getElementById('txt-split-preview').innerHTML = parsedSplitSongs.map((s, i) =>
+      `<div style="padding:5px 6px; border-bottom:1px solid #262626;"><b>${i + 1}. ${escapeHtml(s.title)}</b></div>`
+    ).join('') || '<div style="color:#888; text-align:center; padding:12px;">Chưa có nội dung để tách.</div>';
+  }
+
+  async function importSplitSongsToSetlist() {
+    if (!parsedSplitSongs.length) return;
+    const sl = getCurrentSetlist();
+    for (const item of parsedSplitSongs) {
+      sl.songs.push({
+        id: 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        title: item.title,
+        type: 'txt',
+        chordText: item.chordText,
+        midi: null,
+        notes: { style: '', bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: '' }
+      });
+    }
+    const cnt = parsedSplitSongs.length;
+    await saveAppState();
+    closeTxtSplitModal();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tách ${cnt} bài vào "${sl.name}".`);
+  }
+
+  // ================= VIEWER & CHORD RENDERING =================
+  const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const FLAT_MAP = { 'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#' };
+
+  function transposeChordName(chord, semitones) {
+    if (!semitones) return chord;
+    return chord.replace(/^([A-G][#b]?)(.*)$/, (_, root, suffix) => {
+      const norm = FLAT_MAP[root] || root;
+      const idx = NOTES_SHARP.indexOf(norm);
+      if (idx === -1) return chord;
+      return NOTES_SHARP[(idx + semitones % 12 + 12) % 12] + suffix;
+    });
+  }
+
+  function formatChordSheetHtml(rawText, semitones) {
+    return (rawText || '').split(/\r?\n/).map((line) => {
+      if (/\[[A-G][#b]?[^\]]*\]/.test(line)) {
+        const highlighted = escapeHtml(line).replace(/\[([A-G][#b]?[^\]]*)\]/g, (_, ch) =>
+          `<span class="chord-token">${transposeChordName(ch, semitones)}</span>`
+        );
+        return `<div class="lyric-line">${highlighted}</div>`;
+      }
+      const trimmed = line.trim();
+      if (trimmed.length > 0 && /^([A-G][#b]?(m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*\s*)+$/.test(trimmed)) {
+        const transposed = line.replace(/\b([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)\b/g, (m) =>
+          transposeChordName(m, semitones)
+        );
+        return `<div class="chord-line-above">${escapeHtml(transposed)}</div>`;
+      }
+      return `<div class="lyric-line">${escapeHtml(line) || '&nbsp;'}</div>`;
+    }).join('');
+  }
+
+  async function openSong(songId) {
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find((s) => s.id === songId);
+    if (!song) return;
+
+    if (isCompactTabletScreen()) toggleSidebar(false);
+    activeSongId = songId;
+    currentPageNum = 1;
+    currentTranspose = 0;
+    zoomScale = 1.0;
+    document.getElementById('viewer').classList.remove('zoomed');
+    renderSongList();
+    loadSongNotesUI(song);
+
+    const wrapper = document.getElementById('content-wrapper');
+    const pageControls = document.getElementById('page-controls');
+    if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+    if (secondaryBlobUrl) { URL.revokeObjectURL(secondaryBlobUrl); secondaryBlobUrl = null; }
+    currentPdfDoc = null;
+    totalPages = 1;
+
+    if (song.type === 'chord' || song.type === 'txt') {
+      pageControls.style.display = 'none';
+      if (!song.chordText && song.fileId) {
+        const rec = await dbGet('files', song.fileId);
+        if (rec && rec.data) song.chordText = new TextDecoder('utf-8').decode(rec.data);
+      }
+      renderChordSheetView(song);
+      return;
+    }
+
+    let fileRecord = song.fileId ? await dbGet('files', song.fileId) : null;
+    if ((!fileRecord || !fileRecord.data) && sbEnabled) {
+      wrapper.innerHTML = '<div style="color:#ffd54f;">Đang tải file từ Supabase Cloud...</div>';
+      fileRecord = await downloadFileFromSupabaseStorage(song);
+    }
+    if (!fileRecord || !fileRecord.data) {
+      wrapper.innerHTML = `<div class="empty-state" style="color:#ff5252;">Không tìm thấy dữ liệu file cho "${escapeHtml(song.title)}".</div>`;
+      return;
+    }
+
+    if (song.type === 'image') {
+      pageControls.style.display = 'none';
+      const blob = new Blob([fileRecord.data], { type: fileRecord.mimeType || 'image/jpeg' });
+      currentBlobUrl = URL.createObjectURL(blob);
+      wrapper.innerHTML = `<img class="sheet-img" src="${currentBlobUrl}">`;
+    } else if (song.type === 'pdf') {
+      const pdfBlob = new Blob([fileRecord.data], { type: 'application/pdf' });
+      currentBlobUrl = URL.createObjectURL(pdfBlob);
+      try {
+        if (typeof pdfjsLib === 'undefined') throw new Error('PDF.js chưa sẵn sàng');
+        const bytes = new Uint8Array(fileRecord.data instanceof ArrayBuffer ? fileRecord.data.slice(0) : new Uint8Array(fileRecord.data).buffer.slice(0));
+        currentPdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+        totalPages = currentPdfDoc.numPages;
+        pageControls.style.display = 'flex';
+        await renderPdfPage(1);
+      } catch (_) {
+        pageControls.style.display = 'none';
+        wrapper.innerHTML = `<iframe class="pdf-fallback" src="${currentBlobUrl}"></iframe>`;
+      }
+    }
+  }
+
+  function renderChordSheetView(song) {
+    const wrapper = document.getElementById('content-wrapper');
+    const keyText = song.chordKey ? transposeChordName(song.chordKey, currentTranspose) : '';
+    wrapper.innerHTML = `
+      <div class="chord-sheet-view" id="chord-sheet-box">
+        <div class="chord-sheet-header">
+          <div>
+            <h2 style="margin:0; font-size:1.25em;">${escapeHtml(song.title)}</h2>
+            <div style="font-size:0.82em; color:#aaa;">
+              ${keyText ? `Tông: <b style="color:#ffd54f;">${escapeHtml(keyText)}</b> (${currentTranspose >= 0 ? '+' + currentTranspose : currentTranspose})` : ''}
+              ${song.chordRhythm ? ` • Điệu: <b>${escapeHtml(song.chordRhythm)}</b>` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="icon-btn" onclick="changeTranspose(-1)">♭ -1</button>
+            <button type="button" class="icon-btn" onclick="changeTranspose(1)">♯ +1</button>
+            <button type="button" class="secondary" onclick="editActiveChordSong()">✎ Sửa</button>
+            <button type="button" class="web-btn" onclick="openTxtSplitModalFromActive()">✂️ Tách bài</button>
+          </div>
+        </div>
+        <div id="chord-body">${formatChordSheetHtml(song.chordText || '', currentTranspose)}</div>
+      </div>`;
+    fitWholeChordSheetToScreen();
+  }
+
+  function changeTranspose(delta) {
+    currentTranspose += delta;
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  function editActiveChordSong() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) openChordModal(song);
+  }
+
+  async function renderPdfPage(num) {
+    if (!currentPdfDoc) return;
+    currentPageNum = Math.min(Math.max(1, num), totalPages);
+    document.getElementById('page-indicator').textContent = `${currentPageNum} / ${totalPages}`;
+    const viewer = document.getElementById('viewer');
+    const wrapper = document.getElementById('content-wrapper');
+    const page = await currentPdfDoc.getPage(currentPageNum);
+    const unscaled = page.getViewport({ scale: 1 });
+    const fitScale = Math.min((viewer.clientWidth - 20) / unscaled.width, (viewer.clientHeight - 60) / unscaled.height);
+    const viewport = page.getViewport({ scale: Math.max(fitScale, 1.5) * zoomScale });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.style.width = (unscaled.width * fitScale * zoomScale) + 'px';
+    canvas.style.height = (unscaled.height * fitScale * zoomScale) + 'px';
+    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    wrapper.innerHTML = '';
+    wrapper.appendChild(canvas);
+  }
+
+  async function changePage(delta) {
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find((s) => s.id === activeSongId);
+    if (song && song.type === 'pdf' && currentPdfDoc) {
+      const next = currentPageNum + delta;
+      if (next >= 1 && next <= totalPages) { await renderPdfPage(next); return; }
+    }
+    const idx = sl.songs.findIndex((s) => s.id === activeSongId);
+    if (idx !== -1 && sl.songs[idx + delta]) await openSong(sl.songs[idx + delta].id);
+  }
+
+  function adjustZoom(delta) {
+    autoFitWholeSong = false;
+    zoomScale = Math.min(Math.max(0.5, zoomScale + delta), 3.0);
+    document.getElementById('viewer').classList.toggle('zoomed', zoomScale > 1.01);
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    if (song.type === 'pdf' && currentPdfDoc) renderPdfPage(currentPageNum);
+    else if (song.type === 'chord' || song.type === 'txt') renderChordSheetView(song);
+  }
+
+  function fitWholeChordSheetToScreen() {
+    const box = document.getElementById('chord-sheet-box');
+    const viewer = document.getElementById('viewer');
+    if (!box || !viewer || !autoFitWholeSong || zoomScale !== 1.0) return;
+    box.classList.add('fit-screen-active');
+    let px = window.innerWidth <= 600 ? 15 : 19;
+    box.style.fontSize = px + 'px';
+    while (box.scrollHeight > viewer.clientHeight - 40 && px > 10.5) {
+      px -= 0.5;
+      box.style.fontSize = px + 'px';
+    }
+  }
+
+  function toggleFitWholeSong() {
+    autoFitWholeSong = !autoFitWholeSong;
+    zoomScale = 1.0;
+    document.getElementById('fit-screen-btn').classList.toggle('active-btn', autoFitWholeSong);
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  function toggleDualPageView() {
+    dualPageEnabled = !dualPageEnabled;
+    document.getElementById('dual-page-btn').classList.toggle('active-btn', dualPageEnabled);
+  }
+
+  function openWebInViewer(source) {
+    const q = document.getElementById('web-search-query').value.trim();
+    const siteName = source === 'hav' ? 'Hợp Âm Việt' : 'Hợp Âm Chuẩn';
+    const directUrl = source === 'hav'
+      ? (q ? 'https://hopamviet.vn/chord/search.html?s=' + encodeURIComponent(q) : 'https://hopamviet.vn')
+      : (q ? 'https://hopamchuan.com/search?q=' + encodeURIComponent(q) : 'https://hopamchuan.com');
+    const embedUrl = source === 'hav'
+      ? (q ? 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(q + ' site:hopamviet.vn') : 'https://hopamviet.vn')
+      : directUrl;
+
+    if (isCompactTabletScreen()) toggleSidebar(false);
+    activeSongId = null;
+    renderSongList();
+    document.getElementById('content-wrapper').innerHTML = `
+      <div class="web-embed-container">
+        <div class="web-embed-bar">
+          <span style="color:#ffd54f; font-weight:600;">🌐 ${siteName}: ${escapeHtml(q || siteName)}</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="web-btn" onclick="openChordModal()">🎸 + Lưu Hợp Âm</button>
+            <a class="web-link" href="${escapeHtml(directUrl)}" target="_blank" rel="noopener noreferrer">↗ Mở ${siteName}</a>
+          </div>
+        </div>
+        <iframe class="web-embed-frame" src="${escapeHtml(embedUrl)}" referrerpolicy="no-referrer"></iframe>
+      </div>`;
+  }
+
+  // ================= NOTES & METRONOME =================
+  function populateMoveSongbookSelect(currentSlId) {
+    const sel = document.getElementById('move-songbook-select');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Chuyển sang Song Book khác --</option>';
+    Object.values(appState.setlists).forEach((sl) => {
+      if (sl.id !== currentSlId) sel.innerHTML += `<option value="${escapeHtml(sl.id)}">${escapeHtml(sl.name)}</option>`;
+    });
+  }
+
+  function loadSongNotesUI(song) {
+    const sl = getCurrentSetlist();
+    populateMoveSongbookSelect(sl ? sl.id : '');
+    const n = song.notes || {};
+    document.getElementById('note-style').value = n.style || '';
+    document.getElementById('note-bank').value = n.bank || '';
+    document.getElementById('note-reg').value = n.reg || '';
+    document.getElementById('note-tempo').value = n.tempo || '';
+    document.getElementById('song-memo').value = n.memo || '';
+    document.getElementById('quick-rhythm-input').value = song.chordRhythm || n.style || '';
+    if (n.tempo && !isNaN(parseInt(n.tempo, 10))) {
+      bpm = Math.min(Math.max(40, parseInt(n.tempo, 10)), 260);
+      document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+    }
+    updateNotesBadge(n);
+  }
+
+  async function saveSongNotes(updateTempo = false) {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    song.notes = {
+      style: document.getElementById('note-style').value,
+      bank: document.getElementById('note-bank').value,
+      reg: document.getElementById('note-reg').value,
+      tempo: document.getElementById('note-tempo').value,
+      memo: document.getElementById('song-memo').value
+    };
+    if (updateTempo && song.notes.tempo) {
+      const val = parseInt(song.notes.tempo, 10);
+      if (!isNaN(val) && val >= 40 && val <= 260) {
+        bpm = val;
+        document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+      }
+    }
+    updateNotesBadge(song.notes);
+    await saveAppState({ syncCloud: false });
+  }
+
+  function updateNotesBadge(n) {
+    const badge = document.getElementById('notes-badge');
+    const parts = [];
+    if (n.style) parts.push(`🎹 Style: <b>${escapeHtml(n.style)}</b>`);
+    if (n.bank) parts.push(`📁 Bank: <b>${escapeHtml(n.bank)}</b>`);
+    if (n.reg) parts.push(`🔢 Reg: <b>${escapeHtml(n.reg)}</b>`);
+    if (n.tempo) parts.push(`⏱ Tempo: <b>${escapeHtml(n.tempo)}</b>`);
+    if (n.memo) parts.push(`📝 ${escapeHtml(n.memo)}`);
+    document.getElementById('notes-badge-text').innerHTML = parts.join(' &nbsp;|&nbsp; ');
+    badge.style.display = parts.length ? 'flex' : 'none';
+  }
+
+  async function applyQuickRhythmToActiveSong() {
+    const rhythm = document.getElementById('quick-rhythm-input').value.trim();
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song || !rhythm) return;
+    song.chordRhythm = rhythm;
+    song.notes = song.notes || {};
+    song.notes.style = rhythm;
+    document.getElementById('note-style').value = rhythm;
+    updateNotesBadge(song.notes);
+    await saveAppState();
+    renderSongList();
+    StorageEngine.showToast(`Đã lưu điệu "${rhythm}"`);
+  }
+
+  async function moveActiveSongToSelectedBook() {
+    const targetId = document.getElementById('move-songbook-select').value;
+    if (!activeSongId || !targetId) return;
+    const src = getCurrentSetlist();
+    const dst = appState.setlists[targetId];
+    const idx = src.songs.findIndex((s) => s.id === activeSongId);
+    if (idx === -1 || !dst) return;
+    const [song] = src.songs.splice(idx, 1);
+    song.notes = song.notes || {};
+    song.notes.bank = dst.name;
+    dst.songs.push(song);
+    appState.currentSetlistId = dst.id;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã chuyển "${song.title}" sang "${dst.name}"`);
+  }
+
+  function openActiveSongOnYouTube() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    const q = song ? `${song.title} ${(song.chordRhythm || (song.notes && song.notes.style) || '')} beat karaoke` : '';
+    window.open(q ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q.trim()) : 'https://www.youtube.com', '_blank', 'noopener,noreferrer');
+  }
+
+  function changeBpm(delta) {
+    bpm = Math.min(Math.max(40, bpm + delta), 260);
+    document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+    if (metroInterval) { clearInterval(metroInterval); metroInterval = setInterval(triggerBeat, 60000 / bpm); }
+  }
+
+  function triggerBeat() {
+    const led = document.getElementById('beat-led');
+    led.classList.add('flash');
+    setTimeout(() => led.classList.remove('flash'), 90);
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = 900;
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+    } catch (_) {}
+  }
+
+  function toggleMetronome() {
+    const btn = document.getElementById('metro-btn');
+    if (metroInterval) { clearInterval(metroInterval); metroInterval = null; btn.textContent = '▶'; }
+    else { triggerBeat(); metroInterval = setInterval(triggerBeat, 60000 / bpm); btn.textContent = '⏸'; }
+  }
+
+  // ================= SONG LIST, FILTER & BULK =================
+  function setSearchScope(scope) {
+    activeSearchScope = scope;
+    document.querySelectorAll('#search-scope-pills .filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.scope === scope));
+    renderSongList();
+  }
+
+  function setTypeFilter(typeKey) {
+    activeTypeFilter = typeKey;
+    document.querySelectorAll('#type-filter-pills .filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === typeKey));
+    renderSongList();
+  }
+
+  function clearSongFilter() {
+    activeTypeFilter = 'all';
+    document.getElementById('song-search-input').value = '';
+    setTypeFilter('all');
+  }
+
+  function focusAndFilterPdf() {
+    setTypeFilter('pdf');
+    document.getElementById('song-search-input').focus();
+  }
+
+  function openFirstVisibleSong() {
+    const first = document.querySelector('#song-list li[data-song-id]');
+    if (first) openSongFromAnySetlist(first.dataset.setlistId, first.dataset.songId);
+  }
+
+  async function openSongFromAnySetlist(slId, songId) {
+    if (slId && slId !== appState.currentSetlistId && appState.setlists[slId]) {
+      appState.currentSetlistId = slId;
+      await saveAppState({ syncCloud: false });
+      renderSetlistSelect();
+    }
+    await openSong(songId);
+  }
+
+  function getTargetSetlistsForSearch() {
+    ensureSetlistGroupsInitialized();
+    const cur = getCurrentSetlist();
+    if (activeSearchScope === 'all') return Object.values(appState.setlists || {});
+    if (activeSearchScope === 'group') {
+      const grp = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__') ? activeSetlistGroupFilter : (cur && cur.group);
+      return grp ? Object.values(appState.setlists || {}).filter((s) => s.group === grp) : Object.values(appState.setlists || {});
+    }
+    return cur ? [cur] : [];
+  }
+
+  function renderSongList() {
+    const list = document.getElementById('song-list');
+    const cur = getCurrentSetlist();
+    const rawQ = document.getElementById('song-search-input').value.trim();
+    const qLower = rawQ.toLowerCase();
+    const qNorm = normalizeSearchText(rawQ);
+    const isGlobal = activeSearchScope !== 'current';
+    list.innerHTML = '';
+
+    let count = 0;
+    getTargetSetlistsForSearch().forEach((targetSl) => {
+      (targetSl.songs || []).forEach((song, idx) => {
+        const matchType = activeTypeFilter === 'all'
+          || (activeTypeFilter === 'pdf' && song.type === 'pdf')
+          || (activeTypeFilter === 'image' && song.type === 'image')
+          || (activeTypeFilter === 'chord_txt' && (song.type === 'chord' || song.type === 'txt'));
+
+        const hay = [
+          song.title || '', song.chordKey || '', song.chordRhythm || '',
+          (song.notes && song.notes.style) || '', (song.notes && song.notes.bank) || '',
+          isGlobal ? (targetSl.name || '') : ''
+        ].join(' ');
+
+        const matchQ = !rawQ || hay.toLowerCase().includes(qLower) || normalizeSearchText(hay).includes(qNorm);
+        if (!matchType || !matchQ) return;
+        count++;
+
+        const li = document.createElement('li');
+        li.dataset.songId = song.id;
+        li.dataset.setlistId = targetSl.id;
+        if (song.id === activeSongId && targetSl.id === cur.id) li.classList.add('active');
+
+        const badgeClass = song.type === 'pdf' ? 'type-pdf' : (song.type === 'image' ? 'type-img' : (song.type === 'txt' ? 'type-txt' : 'type-chord'));
+        const badgeText = song.type === 'pdf' ? 'PDF' : (song.type === 'image' ? 'JPG' : (song.type === 'txt' ? 'TXT' : 'HỢP ÂM'));
+        const chk = (bulkSelectMode && !isGlobal)
+          ? `<input type="checkbox" ${selectedSongIds.has(song.id) ? 'checked' : ''} onclick="event.stopPropagation(); toggleSongSelection('${escapeHtml(song.id)}');">`
+          : '';
+
+        li.innerHTML = `
+          ${chk}
+          <span class="type-badge ${badgeClass}">${badgeText}</span>
+          <span class="song-title" title="${escapeHtml(song.title)}">${isGlobal ? '' : (idx + 1) + '. '}${escapeHtml(song.title)}</span>
+          <div class="item-controls" onclick="event.stopPropagation()">
+            <button type="button" class="icon-btn" style="background:#b86b00;" onclick="quickAddSongToFavorit('${escapeHtml(targetSl.id)}', '${escapeHtml(song.id)}')" title="Bỏ vào Favorit">⭐</button>
+            <button type="button" class="icon-btn" onclick="renameSong('${escapeHtml(song.id)}')" title="Đổi tên">✎</button>
+            <button type="button" class="danger" onclick="deleteSong('${escapeHtml(song.id)}')" title="Xóa">✕</button>
+          </div>`;
+
+        li.onclick = () => {
+          if (bulkSelectMode && !isGlobal) toggleSongSelection(song.id);
+          else openSongFromAnySetlist(targetSl.id, song.id);
+        };
+        list.appendChild(li);
+      });
+    });
+
+    document.getElementById('filtered-song-count').textContent = String(count);
+    if (count === 0) {
+      list.innerHTML = '<li style="cursor:default; color:#aaa; justify-content:center;">Không có bài hát phù hợp.</li>';
+    }
+  }
+
+  function toggleBulkSelectMode() {
+    bulkSelectMode = !bulkSelectMode;
+    if (!bulkSelectMode) selectedSongIds.clear();
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function toggleSongSelection(id) {
+    if (selectedSongIds.has(id)) selectedSongIds.delete(id);
+    else selectedSongIds.add(id);
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function selectAllVisibleSongs() {
+    getCurrentSetlist().songs.forEach((s) => selectedSongIds.add(s.id));
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function updateBulkUI() {
+    document.getElementById('toggle-bulk-btn').classList.toggle('active-btn', bulkSelectMode);
+    document.getElementById('select-filtered-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-move-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-delete-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-count').textContent = String(selectedSongIds.size);
+    document.getElementById('bulk-del-count').textContent = String(selectedSongIds.size);
+  }
+
+  async function bulkMoveSelectedSongs() {
+    if (!selectedSongIds.size) return;
+    const src = getCurrentSetlist();
+    const others = Object.values(appState.setlists).filter((s) => s.id !== src.id);
+    if (!others.length) return;
+    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:\n` + others.map((b, i) => `${i + 1}. ${b.name}`).join('\n'), '1');
+    const idx = parseInt(pick, 10) - 1;
+    if (idx < 0 || idx >= others.length) return;
+    const dst = others[idx];
+    const keep = [];
+    src.songs.forEach((s) => {
+      if (selectedSongIds.has(s.id)) dst.songs.push(s);
+      else keep.push(s);
+    });
+    src.songs = keep;
+    selectedSongIds.clear();
+    bulkSelectMode = false;
+    updateBulkUI();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  async function bulkDeleteSelectedSongs() {
+    if (!selectedSongIds.size || !confirm(`Xóa ${selectedSongIds.size} bài đã chọn?`)) return;
+    const sl = getCurrentSetlist();
+    const keep = [];
+    for (const s of sl.songs) {
+      if (selectedSongIds.has(s.id)) {
+        if (s.fileId) await dbDelete('files', s.fileId);
+      } else keep.push(s);
+    }
+    sl.songs = keep;
+    selectedSongIds.clear();
+    bulkSelectMode = false;
+    updateBulkUI();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  async function renameSong(songId) {
+    const song = getCurrentSetlist().songs.find((s) => s.id === songId);
+    if (!song) return;
+    const next = prompt('Đổi tên bài hát:', song.title);
+    if (!next || !next.trim()) return;
+    song.title = next.trim();
+    await saveAppState();
+    renderSongList();
+    if (song.id === activeSongId && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  async function deleteSong(songId) {
+    const sl = getCurrentSetlist();
+    const idx = sl.songs.findIndex((s) => s.id === songId);
+    if (idx === -1 || !confirm(`Xóa "${sl.songs[idx].title}"?`)) return;
+    if (sl.songs[idx].fileId) await dbDelete('files', sl.songs[idx].fileId);
+    sl.songs.splice(idx, 1);
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  // ================= FAVORIT & SHARE MODALS =================
+  let favModalMode = 'add';
+  let favSelectedSongKeys = new Set();
+
+  function ensureDefaultSingerFavoritSetlist() {
+    ensureSetlistGroupsInitialized();
+    const all = Object.values(appState.setlists || {});
+    let favs = all.filter((s) => s.group === FAVORIT_GROUP_NAME || (s.name || '').toLowerCase().includes('favorit'));
+    if (!favs.length) {
+      const id = 'sl_fav_' + Date.now();
+      appState.setlists[id] = { id, name: '🎤 Favorit Người Hát', group: FAVORIT_GROUP_NAME, songs: [] };
+      favs = [appState.setlists[id]];
+    }
+    return favs;
+  }
+
+  function cloneSongForFavorit(song, srcName) {
+    const c = JSON.parse(JSON.stringify(song));
+    c.id = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    c.midi = null;
+    c.notes = c.notes || {};
+    if (!c.notes.bank && srcName) c.notes.bank = srcName;
+    return c;
+  }
+
+  function isDuplicateSongInSetlist(targetSl, song) {
+    const normTitle = normalizeSearchText(song.title || '').trim();
+    return (targetSl.songs || []).some((s) =>
+      (song.fileId && s.fileId === song.fileId) ||
+      (normTitle && normalizeSearchText(s.title || '').trim() === normTitle && s.type === song.type)
+    );
+  }
+
+  async function quickAddSongToFavorit(srcSlId, songId) {
+    const src = appState.setlists[srcSlId] || getCurrentSetlist();
+    const song = (src.songs || []).find((s) => s.id === songId);
+    if (!song) return;
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const cur = getCurrentSetlist();
+    const target = (cur && (cur.group === FAVORIT_GROUP_NAME || (cur.name || '').toLowerCase().includes('favorit'))) ? cur : favs[0];
+    if (isDuplicateSongInSetlist(target, song)) {
+      StorageEngine.showToast(`"${song.title}" đã có trong ${target.name}`, 'warn');
+      return;
+    }
+    target.songs.push(cloneSongForFavorit(song, src.name));
+    await saveAppState();
+    renderSetlistSelect();
+    StorageEngine.showToast(`⭐ Đã thêm "${song.title}" vào ${target.name}`);
+  }
+
+  async function quickAddActiveSongToFavorit() {
+    if (!activeSongId) { openSingerFavoritPickerModal(); return; }
+    await quickAddSongToFavorit(appState.currentSetlistId, activeSongId);
+  }
+
+  function openQuickFavPicker() {
+    if (!activeSongId) { openSingerFavoritPickerModal(); return; }
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    const src = getCurrentSetlist();
+    if (!song) return;
+    document.getElementById('favActiveSongTitle').textContent = `Bài đang mở: ${song.title}`;
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const box = document.getElementById('favChecklist');
+    box.innerHTML = '';
+    favs.forEach((list) => {
+      const checked = isDuplicateSongInSetlist(list, song);
+      const label = document.createElement('label');
+      label.className = 'fav-item';
+      label.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''}><span style="flex:1;">${escapeHtml(list.name)} (${list.songs.length})</span>`;
+      label.querySelector('input').addEventListener('change', async (e) => {
+        if (e.target.checked && !isDuplicateSongInSetlist(list, song)) {
+          list.songs.push(cloneSongForFavorit(song, src.name));
+        } else if (!e.target.checked) {
+          const norm = normalizeSearchText(song.title || '').trim();
+          list.songs = list.songs.filter((s) => s.id !== song.id && normalizeSearchText(s.title || '').trim() !== norm);
+        }
+        await saveAppState();
+        renderSetlistSelect();
+        if (appState.currentSetlistId === list.id) renderSongList();
+        StorageEngine.showToast(`Đã cập nhật ${list.name}`);
+      });
+      box.appendChild(label);
+    });
+    document.getElementById('favPickerOverlay').classList.add('open');
+  }
+
+  function closeQuickFavPicker() {
+    document.getElementById('favPickerOverlay').classList.remove('open');
+  }
+
+  async function createAndAddQuickFav() {
+    const inp = document.getElementById('newFavNameInput');
+    const raw = inp.value.trim();
+    if (!raw) return;
+    ensureDefaultSingerFavoritSetlist();
+    const finalName = raw.toLowerCase().includes('favorit') ? raw : `🎤 Favorit - ${raw}`;
+    const id = 'sl_fav_' + Date.now();
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    appState.setlists[id] = {
+      id, name: finalName, group: FAVORIT_GROUP_NAME,
+      songs: song ? [cloneSongForFavorit(song, getCurrentSetlist().name)] : []
+    };
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    openQuickFavPicker();
+  }
+
+  function openSingerFavoritPickerModal() {
+    favSelectedSongKeys.clear();
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const all = Object.values(appState.setlists || {});
+    const targetSel = document.getElementById('fav-target-setlist-select');
+    targetSel.innerHTML = [...favs, ...all.filter((s) => !favs.some((f) => f.id === s.id))]
+      .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.songs.length})</option>`).join('');
+    targetSel.value = favs[0].id;
+
+    const srcSel = document.getElementById('fav-source-filter');
+    srcSel.innerHTML = '<option value="__all__">🌐 Tất cả Setlist</option>'
+      + all.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+    document.getElementById('fav-search-input').value = '';
+    document.getElementById('fav-picker-status').textContent = '';
+    setSingerFavoritModalMode('add');
+    document.getElementById('singer-favorit-modal').classList.add('open');
+  }
+
+  function closeSingerFavoritPickerModal() {
+    document.getElementById('singer-favorit-modal').classList.remove('open');
+  }
+
+  function setSingerFavoritModalMode(mode) {
+    favModalMode = mode;
+    favSelectedSongKeys.clear();
+    document.getElementById('fav-add-action-bar').style.display = mode === 'add' ? 'flex' : 'none';
+    document.getElementById('fav-remove-action-bar').style.display = mode === 'remove' ? 'flex' : 'none';
+    document.getElementById('fav-source-filter').style.display = mode === 'add' ? '' : 'none';
+    renderSingerFavoritPickerList();
+  }
+
+  function onFavTargetSetlistChanged() {
+    favSelectedSongKeys.clear();
+    renderSingerFavoritPickerList();
+  }
+
+  async function createNewSingerFavoritSetlist() {
+    const inp = document.getElementById('fav-new-singer-name');
+    const raw = inp.value.trim();
+    if (!raw) return;
+    ensureDefaultSingerFavoritSetlist();
+    const name = raw.toLowerCase().includes('favorit') ? raw : `🎤 Favorit - ${raw}`;
+    const id = 'sl_fav_' + Date.now();
+    appState.setlists[id] = { id, name, group: FAVORIT_GROUP_NAME, songs: [] };
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    openSingerFavoritPickerModal();
+    document.getElementById('fav-target-setlist-select').value = id;
+    renderSingerFavoritPickerList();
+  }
+
+  function renderSingerFavoritPickerList() {
+    const q = document.getElementById('fav-search-input').value.trim();
+    const qLow = q.toLowerCase();
+    const qNorm = normalizeSearchText(q);
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    const srcFilter = document.getElementById('fav-source-filter').value;
+    const box = document.getElementById('fav-songs-checklist');
+
+    const items = [];
+    if (favModalMode === 'remove' && targetSl) {
+      (targetSl.songs || []).forEach((song) => {
+        const hay = `${song.title || ''} ${song.chordRhythm || ''}`;
+        if (!q || hay.toLowerCase().includes(qLow) || normalizeSearchText(hay).includes(qNorm)) {
+          items.push({ key: `${targetSl.id}::${song.id}`, sl: targetSl, song });
+        }
+      });
+    } else {
+      Object.values(appState.setlists || {}).forEach((sl) => {
+        if (srcFilter !== '__all__' && sl.id !== srcFilter) return;
+        if (srcFilter === '__all__' && targetSl && sl.id === targetSl.id) return;
+        (sl.songs || []).forEach((song) => {
+          const hay = `${song.title || ''} ${song.chordRhythm || ''} ${sl.name || ''}`;
+          if (!q || hay.toLowerCase().includes(qLow) || normalizeSearchText(hay).includes(qNorm)) {
+            items.push({ key: `${sl.id}::${song.id}`, sl, song });
+          }
+        });
+      });
+    }
+
+    document.getElementById('fav-selected-count').textContent = String(favSelectedSongKeys.size);
+    document.getElementById('fav-remove-selected-count').textContent = String(favSelectedSongKeys.size);
+
+    box.innerHTML = items.map(({ key, sl, song }) => {
+      const checked = favSelectedSongKeys.has(key) ? 'checked' : '';
+      return `
+        <label class="fav-item">
+          <input type="checkbox" ${checked} onchange="if(this.checked) favSelectedSongKeys.add('${escapeHtml(key)}'); else favSelectedSongKeys.delete('${escapeHtml(key)}'); renderSingerFavoritPickerList();">
+          <span style="flex:1; font-size:0.86em;"><b>${escapeHtml(song.title)}</b> <small style="color:#aaa;">(${escapeHtml(sl.name)})</small></span>
+        </label>`;
+    }).join('') || '<div style="color:#888; text-align:center; padding:14px;">Không có bài phù hợp.</div>';
+  }
+
+  async function applySelectedSongsToSingerFavorit(openAfter) {
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    if (!targetSl || !favSelectedSongKeys.size) return;
+    let added = 0;
+    favSelectedSongKeys.forEach((key) => {
+      const [slId, sId] = key.split('::');
+      const src = appState.setlists[slId];
+      const orig = src && (src.songs || []).find((s) => s.id === sId);
+      if (orig && !isDuplicateSongInSetlist(targetSl, orig)) {
+        targetSl.songs.push(cloneSongForFavorit(orig, src.name));
+        added++;
+      }
+    });
+    favSelectedSongKeys.clear();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSingerFavoritPickerList();
+    document.getElementById('fav-picker-status').textContent = `✅ Đã thêm ${added} bài vào "${targetSl.name}".`;
+    if (openAfter) {
+      appState.currentSetlistId = targetSl.id;
+      closeSingerFavoritPickerModal();
+      renderSetlistSelect();
+      renderSongList();
+      if (targetSl.songs[0]) openSong(targetSl.songs[0].id);
+    }
+  }
+
+  async function removeSelectedSongsFromSingerFavorit() {
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    if (!targetSl || !favSelectedSongKeys.size) return;
+    const delIds = new Set(Array.from(favSelectedSongKeys).map((k) => k.split('::')[1]));
+    targetSl.songs = (targetSl.songs || []).filter((s) => !delIds.has(s.id));
+    favSelectedSongKeys.clear();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    renderSingerFavoritPickerList();
+    document.getElementById('fav-picker-status').textContent = `✅ Đã lấy ${delIds.size} bài ra khỏi "${targetSl.name}".`;
+  }
+
+  function openShareSetlistsModal() {
+    const box = document.getElementById('share-setlists-checklist');
+    box.innerHTML = Object.values(appState.setlists || {}).map((sl) => `
+      <label class="fav-item">
+        <input type="checkbox" class="share-sl-checkbox" value="${escapeHtml(sl.id)}" ${sl.id === appState.currentSetlistId ? 'checked' : ''}>
+        <span style="flex:1;">${escapeHtml(sl.name)} (${sl.songs.length})</span>
+      </label>`).join('');
+    document.getElementById('share-setlists-status').textContent = '';
+    document.getElementById('share-setlists-modal').classList.add('open');
+  }
+
+  function closeShareSetlistsModal() {
+    document.getElementById('share-setlists-modal').classList.remove('open');
+  }
+
+  async function pushSelectedSetlistsToShareRoom() {
+    const checked = Array.from(document.querySelectorAll('.share-sl-checkbox:checked'));
+    const roomId = (document.getElementById('share-target-room-input').value.trim() || 'DuyHinh_Share2').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const urlVal = (document.getElementById('sb-url').value.trim() || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/$/, '');
+    const keyVal = document.getElementById('sb-key').value.trim() || DEFAULT_SUPABASE_CONFIG.key || '';
+    if (!checked.length || !urlVal || !keyVal || typeof window.supabase === 'undefined') return;
+
+    const selected = {};
+    let firstId = null;
+    checked.forEach((cb) => {
+      const sl = appState.setlists[cb.value];
+      if (sl) { selected[sl.id] = JSON.parse(JSON.stringify(sl)); if (!firstId) firstId = sl.id; }
+    });
+    const client = window.supabase.createClient(urlVal, keyVal);
+    const { error } = await client.from('setlists').upsert({
+      room_id: roomId,
+      data: { currentSetlistId: firstId, setlists: selected, midiControls: appState.midiControls },
+      updated_at: Date.now()
+    }, { onConflict: 'room_id' });
+    document.getElementById('share-setlists-status').textContent = error ? `❌ ${error.message}` : `✅ Đã đẩy ${checked.length} Setlist lên "${roomId}".`;
+  }
+
+  // ================= BACKUP / IMPORT JSON =================
+  async function exportBackup() {
+    const cleanState = JSON.parse(JSON.stringify(appState));
+    const files = {};
+    for (const sl of Object.values(cleanState.setlists || {})) {
+      for (const s of (sl.songs || [])) {
+        if (s.fileId && !files[s.fileId]) {
+          const rec = await dbGet('files', s.fileId);
+          if (rec && rec.data) {
+            files[s.fileId] = { mimeType: rec.mimeType || 'application/octet-stream', base64: StorageEngine._bufferToBase64(rec.data) };
+          }
+        }
+      }
+    }
+    const blob = new Blob([JSON.stringify({ appState: cleanState, files })], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Genos2_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 3000);
+  }
+
+  document.getElementById('import-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed.appState || !parsed.appState.setlists) throw new Error('File không hợp lệ');
+      for (const [fId, fObj] of Object.entries(parsed.files || {})) {
+        if (fObj && fObj.base64) {
+          await dbPut('files', fId, { data: StorageEngine._base64ToBuffer(fObj.base64), mimeType: fObj.mimeType || 'application/octet-stream' });
+        }
+      }
+      appState = parsed.appState;
+      await saveAppState({ syncCloud: false });
+      renderSetlistSelect();
+      renderSongList();
+      StorageEngine.showToast('Khôi phục dữ liệu thành công.');
+    } catch (err) {
+      StorageEngine.showToast('Lỗi Import: ' + err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  // ================= MIDI =================
+  let activeMidiAccess = null;
+  function setMidiStatus(text, color = '#4caf50') {
+    const el = document.getElementById('midi-status-text');
+    if (el) { el.textContent = text; el.style.color = color; }
+  }
+  function updatePedalTagsUI() {
+    const mc = appState.midiControls || {};
+    document.getElementById('pedal-prev-tag').textContent = mc.prev || 'Trống';
+    document.getElementById('pedal-next-tag').textContent = mc.next || 'Trống';
+  }
+  async function clearPedalMidi(which) {
+    appState.midiControls = appState.midiControls || { prev: null, next: null };
+    appState.midiControls[which] = null;
+    updatePedalTagsUI();
+    await saveAppState({ syncCloud: false });
+  }
+  async function clearActiveSongMidi() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    song.midi = null;
+    renderSongList();
+    await saveAppState({ syncCloud: false });
+  }
+  function toggleLearn(mode) {
+    learnMode = learnMode === mode ? null : mode;
+    document.getElementById('learn-song-btn').classList.toggle('learn-active', learnMode === 'song');
+    document.getElementById('learn-prev-btn').classList.toggle('learn-active', learnMode === 'prev');
+    document.getElementById('learn-next-btn').classList.toggle('learn-active', learnMode === 'next');
+  }
+  function bindMidiInputs(access) {
+    let count = 0;
+    const names = [];
+    access.inputs.forEach((inp) => {
+      count++;
+      names.push(inp.name || `Port ${count}`);
+      inp.onmidimessage = handleMIDIMessage;
+    });
+    setMidiStatus(count ? `✅ MIDI (${count}): ${names.join(', ')}` : '⚠️ Không thấy cổng MIDI', count ? '#4caf50' : '#ffb74d');
+  }
+  function initMIDI() {
+    if (typeof navigator.requestMIDIAccess !== 'function') {
+      setMidiStatus('ℹ️ Trình duyệt không hỗ trợ WebMIDI', '#aaa');
+      return;
+    }
+    navigator.requestMIDIAccess().then((acc) => {
+      activeMidiAccess = acc;
+      bindMidiInputs(acc);
+      acc.onstatechange = () => bindMidiInputs(acc);
+    }).catch(() => setMidiStatus('⚠️ Không thể mở WebMIDI', '#ffb74d'));
+  }
+  async function handleMIDIMessage(msg) {
+    const d = msg && msg.data;
+    if (!d || d.length < 2 || d[0] >= 0xf0) return;
+    const cmd = d[0] & 0xf0;
+    const valid = cmd === 0xc0 || ((cmd === 0xb0 || cmd === 0x90) && (d[2] || 0) > 0);
+    if (!valid) return;
+    const sig = `${cmd.toString(16)}_${d[1]}`;
+    if (learnMode) {
+      if (learnMode === 'song' && activeSongId) {
+        const s = getCurrentSetlist().songs.find((x) => x.id === activeSongId);
+        if (s) s.midi = sig;
+        renderSongList();
+      } else if (learnMode === 'prev') appState.midiControls.prev = sig;
+      else if (learnMode === 'next') appState.midiControls.next = sig;
+      await saveAppState({ syncCloud: false });
+      updatePedalTagsUI();
+      toggleLearn(null);
+      return;
+    }
+    if (appState.midiControls.prev === sig) changePage(-1);
+    else if (appState.midiControls.next === sig) changePage(1);
+    else {
+      const m = getCurrentSetlist().songs.find((s) => s.midi === sig);
+      if (m) openSong(m.id);
+    }
+  }
+
+  // ================= SUPABASE CLOUD SYNC =================
+  function updateCloudBadge(text, color = '#a5d6a7') {
+    const el = document.getElementById('cloud-status-badge');
+    if (el) { el.textContent = text; el.style.color = color; }
+  }
+
+  function loadSupabaseSettingsUI() {
+    const base = appState.supabaseConfig || {};
+    const cfg = {
+      roomId: DEFAULT_SUPABASE_CONFIG.roomId || base.roomId || 'genos2_default_room',
+      url: DEFAULT_SUPABASE_CONFIG.url || base.url || '',
+      key: DEFAULT_SUPABASE_CONFIG.key || base.key || ''
+    };
+    document.getElementById('sb-room-id').value = cfg.roomId;
+    document.getElementById('sb-url').value = cfg.url;
+    document.getElementById('sb-key').value = cfg.key;
+    if (cfg.url && cfg.key) connectAndSyncSupabase(false);
+  }
+
+  async function connectAndSyncSupabase(showAlert = false) {
+    const roomVal = document.getElementById('sb-room-id').value.trim() || 'genos2_default_room';
+    const urlVal = document.getElementById('sb-url').value.trim().replace(/\/$/, '');
+    const keyVal = document.getElementById('sb-key').value.trim();
+    if (!urlVal || !keyVal || typeof window.supabase === 'undefined') {
+      updateCloudBadge('Chưa cấu hình', '#ffb74d');
+      return false;
+    }
+    try {
+      sbClient = window.supabase.createClient(urlVal, keyVal);
+      sbEnabled = true;
+      sbRoomId = roomVal.replace(/[^a-zA-Z0-9_-]/g, '_') || 'genos2_default_room';
+      appState.supabaseConfig = { url: urlVal, key: keyVal, roomId: roomVal };
+      await saveAppState({ syncCloud: false, silent: true });
+      updateCloudBadge('Đã kết nối', '#4caf50');
+      await pullFromSupabase(false);
+      if (showAlert) StorageEngine.showToast('Đã đồng bộ Supabase Cloud.');
+      return true;
+    } catch (err) {
+      sbEnabled = false;
+      updateCloudBadge('Lỗi kết nối', '#ff5252');
+      if (showAlert) StorageEngine.showToast('Lỗi Supabase: ' + err.message, 'error');
+      return false;
+    }
+  }
+
+  async function pushStateToSupabase() {
+    if (!sbEnabled || !sbClient) return;
+    try {
+      const payload = {
+        currentSetlistId: appState.currentSetlistId,
+        setlistGroups: appState.setlistGroups,
+        setlists: appState.setlists,
+        midiControls: appState.midiControls
+      };
+      const { error } = await sbClient.from('setlists').upsert({
+        room_id: sbRoomId,
+        data: payload,
+        updated_at: Date.now()
+      }, { onConflict: 'room_id' });
+      if (error) throw error;
+      updateCloudBadge('Đã đồng bộ', '#4caf50');
+    } catch (_) {
+      updateCloudBadge('Lỗi lưu DB', '#ffb74d');
+    }
+  }
+
+  async function uploadFileToSupabaseStorage(fileId, arrayBuffer, mimeType, ext = 'pdf') {
+    if (!sbEnabled || !sbClient) return null;
+    try {
+      const path = `${sbRoomId}/${fileId}.${ext}`;
+      const { error } = await sbClient.storage.from('sheets').upload(path, new Blob([arrayBuffer], { type: mimeType }), { contentType: mimeType, upsert: true });
+      return error ? null : path;
+    } catch (_) { return null; }
+  }
+
+  async function downloadFileFromSupabaseStorage(song) {
+    if (!sbEnabled || !sbClient) return null;
+    const ext = song.type === 'pdf' ? 'pdf' : (song.type === 'txt' ? 'txt' : 'jpg');
+    const path = song.cloudPath || `${sbRoomId}/${song.fileId}.${ext}`;
+    try {
+      const { data, error } = await sbClient.storage.from('sheets').download(path);
+      if (error || !data) return null;
+      const buf = await data.arrayBuffer();
+      const rec = { data: buf, mimeType: song.type === 'pdf' ? 'application/pdf' : (data.type || 'image/jpeg') };
+      if (song.fileId) await dbPut('files', song.fileId, rec);
+      return rec;
+    } catch (_) { return null; }
+  }
+
+  async function pullFromSupabase(showAlert = false) {
+    if (!sbEnabled || !sbClient) return;
+    try {
+      updateCloudBadge('Đang tải...', '#ffd54f');
+      const { data: row, error } = await sbClient.from('setlists').select('data').eq('room_id', sbRoomId).maybeSingle();
+      if (error) throw error;
+      if (row && row.data && row.data.setlists) {
+        const keepCfg = appState.supabaseConfig;
+        appState = {
+          ...appState,
+          currentSetlistId: row.data.currentSetlistId || appState.currentSetlistId,
+          setlistGroups: row.data.setlistGroups || appState.setlistGroups,
+          setlists: row.data.setlists,
+          midiControls: row.data.midiControls || appState.midiControls,
+          supabaseConfig: keepCfg
+        };
+        await saveAppState({ syncCloud: false, silent: true });
+        renderSetlistSelect();
+        renderSongList();
+        updatePedalTagsUI();
+        if (showAlert) StorageEngine.showToast('Đã tải Setlist mới nhất từ Cloud.');
+      }
+      updateCloudBadge('Đã đồng bộ', '#4caf50');
+    } catch (_) {
+      updateCloudBadge('Lỗi tải Cloud', '#ffb74d');
+    }
+  }
+
+  // ================= KHỞI ĐỘNG =================
+  window.addEventListener('DOMContentLoaded', async () => {
+    await StorageEngine.init();
+    const saved = await dbGet('state', 'appState');
+    if (saved && saved.setlists) {
+      appState = saved;
+    }
+    ensureSetlistGroupsInitialized();
+    renderSetlistSelect();
+    renderSongList();
+    updatePedalTagsUI();
+    initMIDI();
+    loadSupabaseSettingsUI();
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') changePage(1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') changePage(-1);
+    });
+  });
+</script>
+</body>
+</html>
