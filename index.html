@@ -937,7 +937,7 @@
     return String(str || '')
       .toLowerCase()
       .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[̀-ͯ]/g, '')
       .replace(/đ/g, 'd');
   }
 
@@ -1427,7 +1427,9 @@
   });
 
   function parseMultiSongTxt(rawText, mode = 'auto') {
-    const text = (rawText || '').replace(/\r\n/g, '\n').trim();
+    const text = (rawText || '').replace(/
+/g, '
+').trim();
     if (!text) return [];
     const hasDelimiter = /^\s*(?:={3,}|-{3,}|\*{3,}|#{2,})\s*$/m.test(text);
     const hasNumbered = /^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+[A-ZÀ-Ỹ])/im.test(text);
@@ -1436,12 +1438,15 @@
     let chunks = [];
     if (eff === 'delimiter') chunks = text.split(/^\s*(?:={3,}|-{3,}|\*{3,}|#{2,}).*$/m);
     else if (eff === 'numbered') chunks = text.split(/(?=^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+))/im);
-    else chunks = text.split(/\n{3,}/);
+    else chunks = text.split(/
+{3,}/);
 
-    return chunks.map((c, idx) => c.trim()).filter(Boolean).map((cleaned, idx) => {
-      const lines = cleaned.split('\n');
+    return chunks.map((c) => c.trim()).filter(Boolean).map((cleaned, idx) => {
+      const lines = cleaned.split('
+');
       const title = lines[0].trim().replace(/^(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+)/i, '').trim() || `Bài ${idx + 1}`;
-      return { title, chordText: lines.slice(1).join('\n').trim() || cleaned };
+      return { title, chordText: lines.slice(1).join('
+').trim() || cleaned };
     });
   }
 
@@ -1492,7 +1497,8 @@
   }
 
   function formatChordSheetHtml(rawText, semitones) {
-    return (rawText || '').split(/\r?\n/).map((line) => {
+    return (rawText || '').split(/?
+/).map((line) => {
       if (/\[[A-G][#b]?[^\]]*\]/.test(line)) {
         const highlighted = escapeHtml(line).replace(/\[([A-G][#b]?[^\]]*)\]/g, (_, ch) =>
           `<span class="chord-token">${transposeChordName(ch, semitones)}</span>`
@@ -1501,7 +1507,7 @@
       }
       const trimmed = line.trim();
       if (trimmed.length > 0 && /^([A-G][#b]?(m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*\s*)+$/.test(trimmed)) {
-        const transposed = line.replace(/\b([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)\b/g, (m) =>
+        const transposed = line.replace(/([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)/g, (m) =>
           transposeChordName(m, semitones)
         );
         return `<div class="chord-line-above">${escapeHtml(transposed)}</div>`;
@@ -1521,6 +1527,7 @@
     currentTranspose = 0;
     zoomScale = 1.0;
     document.getElementById('viewer').classList.remove('zoomed');
+    document.getElementById('content-wrapper').classList.remove('dual-page-mode');
     renderSongList();
     loadSongNotesUI(song);
 
@@ -1575,6 +1582,7 @@
 
   function renderChordSheetView(song) {
     const wrapper = document.getElementById('content-wrapper');
+    wrapper.classList.remove('dual-page-mode');
     const keyText = song.chordKey ? transposeChordName(song.chordKey, currentTranspose) : '';
     wrapper.innerHTML = `
       <div class="chord-sheet-view" id="chord-sheet-box">
@@ -1612,29 +1620,56 @@
   async function renderPdfPage(num) {
     if (!currentPdfDoc) return;
     currentPageNum = Math.min(Math.max(1, num), totalPages);
-    document.getElementById('page-indicator').textContent = `${currentPageNum} / ${totalPages}`;
     const viewer = document.getElementById('viewer');
     const wrapper = document.getElementById('content-wrapper');
-    const page = await currentPdfDoc.getPage(currentPageNum);
-    const unscaled = page.getViewport({ scale: 1 });
-    const fitScale = Math.min((viewer.clientWidth - 20) / unscaled.width, (viewer.clientHeight - 60) / unscaled.height);
-    const viewport = page.getViewport({ scale: Math.max(fitScale, 1.5) * zoomScale });
-    const canvas = document.createElement('canvas');
-    canvas.width = viewport.width;
-    canvas.height = viewport.height;
-    canvas.style.width = (unscaled.width * fitScale * zoomScale) + 'px';
-    canvas.style.height = (unscaled.height * fitScale * zoomScale) + 'px';
-    await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+    const isDual = dualPageEnabled && totalPages > 1;
+    const hasSecondPage = isDual && (currentPageNum + 1 <= totalPages);
+
+    document.getElementById('page-indicator').textContent = hasSecondPage
+      ? `${currentPageNum}-${currentPageNum + 1} / ${totalPages}`
+      : `${currentPageNum} / ${totalPages}`;
+
+    wrapper.classList.toggle('dual-page-mode', hasSecondPage);
+
+    const availW = hasSecondPage ? (viewer.clientWidth - 36) / 2 : (viewer.clientWidth - 20);
+    const availH = viewer.clientHeight - 60;
+
+    async function buildPageCanvas(pageNumber) {
+      const page = await currentPdfDoc.getPage(pageNumber);
+      const unscaled = page.getViewport({ scale: 1 });
+      const fitScale = Math.min(availW / unscaled.width, availH / unscaled.height);
+      const viewport = page.getViewport({ scale: Math.max(fitScale, 1.5) * zoomScale });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      canvas.style.width = (unscaled.width * fitScale * zoomScale) + 'px';
+      canvas.style.height = (unscaled.height * fitScale * zoomScale) + 'px';
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      return canvas;
+    }
+
+    const firstCanvas = await buildPageCanvas(currentPageNum);
+    const secondCanvas = hasSecondPage ? await buildPageCanvas(currentPageNum + 1) : null;
+
     wrapper.innerHTML = '';
-    wrapper.appendChild(canvas);
+    wrapper.appendChild(firstCanvas);
+    if (secondCanvas) wrapper.appendChild(secondCanvas);
   }
 
   async function changePage(delta) {
     const sl = getCurrentSetlist();
     const song = sl.songs.find((s) => s.id === activeSongId);
     if (song && song.type === 'pdf' && currentPdfDoc) {
-      const next = currentPageNum + delta;
-      if (next >= 1 && next <= totalPages) { await renderPdfPage(next); return; }
+      const step = dualPageEnabled ? 2 : 1;
+      const next = currentPageNum + (delta * step);
+      if (next >= 1 && next <= totalPages) {
+        await renderPdfPage(next);
+        return;
+      }
+      if (delta > 0 && currentPageNum < totalPages) {
+        await renderPdfPage(totalPages);
+        return;
+      }
     }
     const idx = sl.songs.findIndex((s) => s.id === activeSongId);
     if (idx !== -1 && sl.songs[idx + delta]) await openSong(sl.songs[idx + delta].id);
@@ -1653,7 +1688,14 @@
   function fitWholeChordSheetToScreen() {
     const box = document.getElementById('chord-sheet-box');
     const viewer = document.getElementById('viewer');
-    if (!box || !viewer || !autoFitWholeSong || zoomScale !== 1.0) return;
+    if (!box || !viewer) return;
+
+    box.classList.toggle('two-cols', dualPageEnabled);
+
+    if (!autoFitWholeSong || zoomScale !== 1.0) {
+      box.classList.toggle('fit-screen-active', dualPageEnabled);
+      return;
+    }
     box.classList.add('fit-screen-active');
     let px = window.innerWidth <= 600 ? 15 : 19;
     box.style.fontSize = px + 'px';
@@ -1671,9 +1713,19 @@
     if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
   }
 
-  function toggleDualPageView() {
+  async function toggleDualPageView() {
     dualPageEnabled = !dualPageEnabled;
     document.getElementById('dual-page-btn').classList.toggle('active-btn', dualPageEnabled);
+    const wrapper = document.getElementById('content-wrapper');
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+
+    if (song.type === 'pdf' && currentPdfDoc) {
+      await renderPdfPage(currentPageNum);
+    } else if (song.type === 'chord' || song.type === 'txt') {
+      wrapper.classList.remove('dual-page-mode');
+      fitWholeChordSheetToScreen();
+    }
   }
 
   function openWebInViewer(source) {
@@ -1973,7 +2025,9 @@
     const src = getCurrentSetlist();
     const others = Object.values(appState.setlists).filter((s) => s.id !== src.id);
     if (!others.length) return;
-    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:\n` + others.map((b, i) => `${i + 1}. ${b.name}`).join('\n'), '1');
+    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:
+` + others.map((b, i) => `${i + 1}. ${b.name}`).join('
+'), '1');
     const idx = parseInt(pick, 10) - 1;
     if (idx < 0 || idx >= others.length) return;
     const dst = others[idx];
