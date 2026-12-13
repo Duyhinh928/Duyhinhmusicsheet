@@ -426,7 +426,78 @@
     .chord-sheet-view {
       padding-bottom: 56px !important;
     }
-  </style>
+  
+  /* === POPUP CHỌN NHANH FAVORIT CHO BÀI ĐANG MỞ === */
+  .fav-overlay {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.78);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 120;
+    padding: 16px;
+  }
+  .fav-overlay.open { display: flex; }
+  .fav-modal {
+    width: 100%;
+    max-width: 420px;
+    background: #1e1e1e;
+    color: #fff;
+    border: 1px solid #444;
+    border-radius: 12px;
+    padding: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+  }
+  .fav-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+  }
+  .fav-header h3 { margin: 0; font-size: 16px; color: #ffd54f; }
+  .fav-list {
+    max-height: 260px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .fav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    background: #141414;
+    border: 1px solid #333;
+    border-radius: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .fav-item:active { background: #262626; }
+  .fav-item input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+    accent-color: #b86b00;
+  }
+  .fav-create-row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .fav-create-row input {
+    flex: 1;
+    padding: 8px 10px;
+    background: #141414;
+    border: 1px solid #444;
+    color: #fff;
+    border-radius: 6px;
+    font-size: 14px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+</style>
 </head>
 <body>
 
@@ -603,6 +674,7 @@
     <div class="topbar-group">
       <button class="secondary" onclick="toggleSidebar()">☰ Danh sách</button>
       <button id="notes-toggle-btn" class="secondary" onclick="toggleNotesPanel()">📝 Ghi chú Genos2</button>
+      <button type="button" class="web-btn" style="background:#b86b00;" onclick="openQuickFavPicker()" title="Thêm/bỏ nhanh bài đang mở vào các danh sách Favorit">⭐ Favorit</button>
     </div>
 
     <!-- Metronome / Tempo -->
@@ -709,6 +781,27 @@
         <p>• Tìm bài trên <b>🔍 Hợp Âm Việt</b> hoặc <b>🔍 Hợp Âm Chuẩn</b>, copy lời & hợp âm rồi bấm <b>🎸 + Lưu Hợp Âm</b> để lưu trữ và biểu diễn.</p>
       </div>
     </div>
+  </div>
+</div>
+
+<!-- POPUP CHỌN NHANH NHIỀU DANH SÁCH FAVORIT -->
+<div id="favPickerOverlay" class="fav-overlay" onclick="if(event.target===this) closeQuickFavPicker()">
+  <div class="fav-modal" role="dialog" aria-labelledby="favModalTitle">
+    <div class="fav-header">
+      <h3 id="favModalTitle">⭐ Chọn danh sách Favorit</h3>
+      <button type="button" class="danger" onclick="closeQuickFavPicker()">✕</button>
+    </div>
+    <div id="favActiveSongTitle" style="font-size:0.82em; color:#aaa; margin-bottom:10px;"></div>
+
+    <div id="favChecklist" class="fav-list"></div>
+
+    <!-- Tạo nhanh danh sách Favorit mới ngay trong popup -->
+    <div class="fav-create-row">
+      <input type="text" id="newFavNameInput" placeholder="Tên danh sách Favorit mới (vd: Chị Lan)..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); createAndAddQuickFav(); }" />
+      <button type="button" class="web-btn" onclick="createAndAddQuickFav()">+ Tạo</button>
+    </div>
+
+    <button type="button" class="web-btn" style="width:100%; padding:10px; font-weight:700;" onclick="closeQuickFavPicker()">✓ Xong</button>
   </div>
 </div>
 
@@ -4145,11 +4238,44 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     }
   }
 
+  async function ensureSongFilesUploadedToSupabase() {
+    if (!sbEnabled || !sbClient) return;
+    try {
+      const seen = new Set();
+      for (const sl of Object.values(appState.setlists || {})) {
+        for (const s of (sl.songs || [])) {
+          if (s.fileId && !s.cloudPath && !seen.has(s.fileId)) {
+            seen.add(s.fileId);
+            const rec = await dbGet('files', s.fileId);
+            if (rec && rec.data) {
+              const ext = s.type === 'pdf' ? 'pdf' : (s.type === 'txt' ? 'txt' : 'jpg');
+              const path = await uploadFileToSupabaseStorage(s.fileId, rec.data, rec.mimeType, ext);
+              if (path) s.cloudPath = path;
+            }
+          }
+          if (s.attachedSheet && s.attachedSheet.fileId && !s.attachedSheet.cloudPath && !seen.has(s.attachedSheet.fileId)) {
+            seen.add(s.attachedSheet.fileId);
+            const rec2 = await dbGet('files', s.attachedSheet.fileId);
+            if (rec2 && rec2.data) {
+              const ext2 = s.attachedSheet.type === 'pdf' ? 'pdf' : 'jpg';
+              const path2 = await uploadFileToSupabaseStorage(s.attachedSheet.fileId, rec2.data, rec2.mimeType, ext2);
+              if (path2) s.attachedSheet.cloudPath = path2;
+            }
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('ensureSongFilesUploadedToSupabase warning:', e);
+    }
+  }
+
   async function pushStateToSupabase() {
     if (!sbEnabled || !sbClient) return;
     try {
+      await ensureSongFilesUploadedToSupabase();
       const payload = {
         currentSetlistId: appState.currentSetlistId,
+        setlistGroups: appState.setlistGroups,
         setlists: appState.setlists,
         midiControls: appState.midiControls
       };
@@ -4231,6 +4357,7 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
       appState = {
         ...appState,
         currentSetlistId: row.data.currentSetlistId || appState.currentSetlistId,
+        setlistGroups: row.data.setlistGroups || appState.setlistGroups,
         setlists: row.data.setlists,
         midiControls: row.data.midiControls || appState.midiControls,
         supabaseConfig: keepSbConfig
@@ -4255,6 +4382,25 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
       if (showAlert) alert('Lỗi tải từ Supabase: ' + (err.message || err));
     }
   }
+
+
+  // Tự động kéo dữ liệu mới nhất từ Cloud khi quay lại tab / mở lại ứng dụng (không cần Import thủ công)
+  let lastAutoPullTs = 0;
+  async function autoSyncWhenVisible() {
+    if (!sbEnabled || !sbClient) return;
+    const now = Date.now();
+    if (now - lastAutoPullTs < 4000) return;
+    lastAutoPullTs = now;
+    await pullFromSupabase(false);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      autoSyncWhenVisible();
+    }
+  });
+  window.addEventListener('focus', () => {
+    autoSyncWhenVisible();
+  });
 
   // ================= KHỞI ĐỘNG ỨNG DỤNG =================
   window.addEventListener('DOMContentLoaded', async () => {
@@ -5095,6 +5241,110 @@ Setlist gốc trên máy bạn vẫn giữ nguyên.`);
     }
     return _origQuickAddSongToFavorit(sourceSetlistId, songId);
   };
+
+  // ================= POPUP CHỌN NHANH NHIỀU DANH SÁCH FAVORIT =================
+  function getActiveSongObject() {
+    if (!activeSongId) return null;
+    const curSl = getCurrentSetlist();
+    if (curSl && Array.isArray(curSl.songs)) {
+      const found = curSl.songs.find(s => s.id === activeSongId);
+      if (found) return { song: found, sourceSetlist: curSl };
+    }
+    for (const sl of Object.values(appState.setlists || {})) {
+      const found = (sl.songs || []).find(s => s.id === activeSongId);
+      if (found) return { song: found, sourceSetlist: sl };
+    }
+    return null;
+  }
+
+  function renderQuickFavChecklist() {
+    const checklistEl = document.getElementById('favChecklist');
+    const titleEl = document.getElementById('favActiveSongTitle');
+    if (!checklistEl) return;
+
+    const activeInfo = getActiveSongObject();
+    if (!activeInfo) {
+      checklistEl.innerHTML = '<div style="color:#999; text-align:center; padding:12px;">Hãy mở một bài hát trước khi thêm vào Favorit.</div>';
+      if (titleEl) titleEl.textContent = '';
+      return;
+    }
+
+    const { song, sourceSetlist } = activeInfo;
+    if (titleEl) titleEl.textContent = `Bài đang mở: ${song.title}`;
+
+    const favLists = ensureDefaultSingerFavoritSetlist();
+    checklistEl.innerHTML = '';
+
+    favLists.forEach(list => {
+      const isChecked = isDuplicateSongInSetlist(list, song);
+      const label = document.createElement('label');
+      label.className = 'fav-item';
+      label.innerHTML = `
+        <input type="checkbox" ${isChecked ? 'checked' : ''} />
+        <span style="flex:1;">${list.name} <small style="color:#90a4ae;">(${(list.songs || []).length} bài)</small></span>
+      `;
+      label.querySelector('input').addEventListener('change', async (e) => {
+        if (e.target.checked) {
+          if (!isDuplicateSongInSetlist(list, song)) {
+            const cloned = cloneSongEntryForFavorit(song, sourceSetlist.name);
+            list.songs.push(cloned);
+          }
+        } else {
+          const normTitle = (song.title || '').trim().toLowerCase();
+          list.songs = (list.songs || []).filter(s =>
+            s.id !== song.id &&
+            s.originSongId !== song.id &&
+            (s.title || '').trim().toLowerCase() !== normTitle
+          );
+        }
+        await saveAppState();
+        renderSetlistSelect();
+        if (appState.currentSetlistId === list.id) renderSongList();
+        renderQuickFavChecklist();
+      });
+      checklistEl.appendChild(label);
+    });
+  }
+
+  function openQuickFavPicker() {
+    if (!activeSongId) {
+      openSingerFavoritPickerModal();
+      return;
+    }
+    renderQuickFavChecklist();
+    document.getElementById('favPickerOverlay').classList.add('open');
+  }
+
+  function closeQuickFavPicker() {
+    document.getElementById('favPickerOverlay').classList.remove('open');
+  }
+
+  async function createAndAddQuickFav() {
+    const input = document.getElementById('newFavNameInput');
+    const rawName = input ? input.value.trim() : '';
+    if (!rawName) return;
+
+    const activeInfo = getActiveSongObject();
+    ensureDefaultSingerFavoritSetlist();
+
+    const finalName = rawName.toLowerCase().includes('favorit') ? rawName : `🎤 Favorit - ${rawName}`;
+    const newId = 'sl_fav_' + Date.now();
+    const initialSongs = activeInfo
+      ? [cloneSongEntryForFavorit(activeInfo.song, activeInfo.sourceSetlist.name)]
+      : [];
+
+    appState.setlists[newId] = {
+      id: newId,
+      name: finalName,
+      group: FAVORIT_GROUP_NAME,
+      songs: initialSongs
+    };
+
+    input.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    renderQuickFavChecklist();
+  }
 </script>
 </body>
 </html>
