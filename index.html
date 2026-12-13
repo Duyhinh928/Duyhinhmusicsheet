@@ -1,4 +1,4 @@
-html_code = r'''<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
   <meta charset="UTF-8">
@@ -74,11 +74,11 @@ html_code = r'''<!DOCTYPE html>
       display: flex;
       flex-direction: column;
       gap: 6px;
-      max-width: min(360px, 90vw);
+      max-width: min(380px, 92vw);
       pointer-events: none;
     }
     .toast-item {
-      background: rgba(30, 30, 30, 0.95);
+      background: rgba(30, 30, 30, 0.96);
       color: #fff;
       border-left: 4px solid #4caf50;
       border-top: 1px solid #3c3c3c;
@@ -270,7 +270,7 @@ html_code = r'''<!DOCTYPE html>
 
   <div class="web-search-box" id="supabase-sync-box" style="border-color:#2e7d32; margin-bottom:6px; padding:6px 8px;">
     <div class="collapse-header" onclick="toggleSectionCollapse('sb-body', 'sb-collapse-btn')">
-      <span style="font-size:0.78em; color:#a5d6a7; font-weight:600;">☁️ Supabase Cloud</span>
+      <span style="font-size:0.78em; color:#a5d6a7; font-weight:600;">☁️ Supabase Cloud (PC ↔ iPad)</span>
       <div style="display:flex; align-items:center; gap:5px;">
         <span id="cloud-status-badge" style="font-size:0.72em; color:#ffb74d;">Chưa cấu hình</span>
         <button type="button" class="collapse-toggle-btn" id="sb-collapse-btn">Mở</button>
@@ -280,10 +280,15 @@ html_code = r'''<!DOCTYPE html>
       <input type="text" id="sb-room-id" placeholder="Mã phòng chung (vd: Duy_Hinh)..." style="margin-bottom:5px;">
       <input type="text" id="sb-url" placeholder="Supabase Project URL..." style="margin-bottom:5px;">
       <input type="text" id="sb-key" placeholder="Supabase Anon / Publishable Key..." style="margin-bottom:5px;">
-      <div class="row-btns">
-        <button type="button" class="web-btn" onclick="connectAndSyncSupabase(true)">☁️ Lưu & Đồng bộ</button>
-        <button type="button" class="secondary" onclick="pullFromSupabase(true)">↻ Tải Cloud</button>
+      <div class="row-btns" style="margin-bottom:5px;">
+        <button type="button" class="web-btn" onclick="forcePushLocalToSupabase()">⬆ Đẩy máy này lên Cloud</button>
+        <button type="button" class="secondary" onclick="pullFromSupabase(true, true)">⬇ Tải từ Cloud về</button>
       </div>
+      <div class="row-btns">
+        <button type="button" class="secondary" onclick="connectAndSyncSupabase(true)">🔄 Lưu cấu hình & Đồng bộ</button>
+        <button type="button" class="secondary" onclick="syncAllMissingFilesToCloud()">☁️ Đẩy file PDF/JPG thiếu</button>
+      </div>
+      <div id="cloud-last-sync-info" style="font-size:0.72em; color:#9e9e9e; margin-top:5px; line-height:1.35;"></div>
     </div>
   </div>
 
@@ -406,6 +411,7 @@ html_code = r'''<!DOCTYPE html>
       <button type="button" class="secondary" onclick="toggleSidebar()">☰ Danh sách</button>
       <button type="button" id="notes-toggle-btn" class="secondary" onclick="toggleNotesPanel()">📝 Ghi chú Genos2</button>
       <button type="button" class="web-btn" style="background:#b86b00;" onclick="openQuickFavPicker()">⭐ Favorit</button>
+      <button type="button" class="web-btn" id="topbar-sync-btn" onclick="syncNowSmart()" title="Đồng bộ nhanh PC ↔ iPad">☁️ Sync</button>
     </div>
 
     <div id="tempo-box">
@@ -616,7 +622,7 @@ html_code = r'''<!DOCTYPE html>
     key: 'sb_publishable_0OPJyZ1FNsUTGtHErZdHhQ_O-9MpXoh'
   };
 
-  // ================= LỚP LƯU TRỮ CÓ FALLBACK KHI BỊ CHẶN =================
+  // ================= LỚP LƯU TRỮ AN TOÀN CHO IPAD SAFARI / PWA =================
   const DB_NAME = 'Genos2NotenpultDB';
   const DB_VERSION = 1;
   const LS_PREFIX = 'genos2_fallback_';
@@ -642,7 +648,7 @@ html_code = r'''<!DOCTYPE html>
         el.style.opacity = '0';
         el.style.transition = 'opacity 0.25s';
         setTimeout(() => el.remove(), 260);
-      }, 3200);
+      }, 3400);
     },
 
     updateFallbackBanner() {
@@ -655,9 +661,9 @@ html_code = r'''<!DOCTYPE html>
       }
       banner.classList.add('visible');
       if (this.activeMode === 'localstorage') {
-        banner.textContent = '⚠️ Trình duyệt chặn IndexedDB: Đang lưu tạm qua localStorage. Nên bật đồng bộ Supabase Cloud hoặc Export JSON định kỳ.';
+        banner.textContent = '⚠️ iPad/Trình duyệt đang dùng localStorage dự phòng: Hãy giữ Supabase Cloud bật để đồng bộ tự động.';
       } else {
-        banner.textContent = '⚠️ Trình duyệt chặn cả IndexedDB & localStorage: Đang chạy trên bộ nhớ phiên (RAM). Hãy dùng Supabase Cloud hoặc Export JSON để giữ dữ liệu.';
+        banner.textContent = '⚠️ Trình duyệt chặn bộ nhớ cục bộ (Private Mode): Dữ liệu đang đồng bộ trực tiếp qua Supabase Cloud.';
       }
     },
 
@@ -686,7 +692,7 @@ html_code = r'''<!DOCTYPE html>
             resolve(dbInstance);
           }
         };
-        const guardTimer = setTimeout(() => done(null), 1800);
+        const guardTimer = setTimeout(() => done(null), 2000);
         try {
           const req = window.indexedDB.open(DB_NAME, DB_VERSION);
           req.onupgradeneeded = (e) => {
@@ -722,10 +728,8 @@ html_code = r'''<!DOCTYPE html>
         this.activeMode = 'indexeddb';
       } else if (this.lsAvailable) {
         this.activeMode = 'localstorage';
-        this.showToast('Đang dùng localStorage do IndexedDB bị chặn bởi trình duyệt.', 'warn');
       } else {
         this.activeMode = 'memory';
-        this.showToast('Bộ nhớ trình duyệt bị chặn: đang chạy trên bộ nhớ phiên (RAM).', 'warn');
       }
       this.updateFallbackBanner();
     },
@@ -790,6 +794,7 @@ html_code = r'''<!DOCTYPE html>
 
     async put(storeName, key, val) {
       this.memoryStore[storeName].set(key, val);
+      let saved = false;
 
       if (this.idbAvailable && this.idb) {
         try {
@@ -799,7 +804,7 @@ html_code = r'''<!DOCTYPE html>
             req.onsuccess = () => resolve();
             req.onerror = () => reject(req.error);
           });
-          return true;
+          saved = true;
         } catch (_) {
           this.idbAvailable = false;
           this.activeMode = this.lsAvailable ? 'localstorage' : 'memory';
@@ -807,26 +812,25 @@ html_code = r'''<!DOCTYPE html>
         }
       }
 
-      if (this.lsAvailable) {
+      // Luôn sao lưu thêm state gọn vào localStorage nếu có thể (tránh Safari iPad mất IndexedDB)
+      if (this.lsAvailable && storeName === 'state') {
         try {
-          if (storeName === 'files' && val && val.data) {
-            const b64 = this._bufferToBase64(val.data);
-            if (b64.length < 3500000) {
-              window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify({
-                mimeType: val.mimeType || 'application/octet-stream',
-                base64: b64
-              }));
-            }
-          } else {
-            window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify(val));
+          window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify(val));
+          saved = true;
+        } catch (_) {}
+      } else if (!saved && this.lsAvailable && storeName === 'files' && val && val.data) {
+        try {
+          const b64 = this._bufferToBase64(val.data);
+          if (b64.length < 3200000) {
+            window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify({
+              mimeType: val.mimeType || 'application/octet-stream',
+              base64: b64
+            }));
+            saved = true;
           }
-          return true;
-        } catch (_) {
-          this.activeMode = 'memory';
-          this.updateFallbackBanner();
-        }
+        } catch (_) {}
       }
-      return false;
+      return saved;
     },
 
     async delete(storeName, key) {
@@ -851,7 +855,7 @@ html_code = r'''<!DOCTYPE html>
   function dbPut(storeName, key, val) { return StorageEngine.put(storeName, key, val); }
   function dbDelete(storeName, key) { return StorageEngine.delete(storeName, key); }
 
-  // ================= TRẠNG THÁI & LUỒNG LƯU / ĐỒNG BỘ =================
+  // ================= TRẠNG THÁI & ĐỒNG BỘ 2 CHIỀU PC <-> IPAD =================
   const FAVORIT_GROUP_NAME = '🎤 Bản Favorit Cho Người Hát';
   const PRESET_SETLIST_GROUPS = [
     '🎸 Nhóm Đàn Guitar Classic',
@@ -860,6 +864,15 @@ html_code = r'''<!DOCTYPE html>
     FAVORIT_GROUP_NAME
   ];
 
+  function getDeviceLabel() {
+    const ua = navigator.userAgent || '';
+    if (/iPad|Macintosh/.test(ua) && 'ontouchend' in document) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Windows/.test(ua)) return 'Windows PC';
+    if (/Mac/.test(ua)) return 'Mac';
+    return 'Browser';
+  }
+
   let appState = {
     currentSetlistId: 'default',
     setlistGroups: [...PRESET_SETLIST_GROUPS],
@@ -867,7 +880,9 @@ html_code = r'''<!DOCTYPE html>
       'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] }
     },
     midiControls: { prev: null, next: null },
-    supabaseConfig: null
+    supabaseConfig: null,
+    lastModifiedAt: 0,
+    lastModifiedBy: getDeviceLabel()
   };
 
   let activeSetlistGroupFilter = '__all__';
@@ -893,7 +908,10 @@ html_code = r'''<!DOCTYPE html>
 
   let sbClient = null;
   let sbEnabled = false;
-  let sbRoomId = 'genos2_default_room';
+  let sbRoomId = 'Duy_Hinh';
+  let cloudRemoteUpdatedAt = 0;
+  let notesSaveDebounceTimer = null;
+  let isPullingCloud = false;
 
   function escapeHtml(str) {
     return String(str || '')
@@ -909,6 +927,31 @@ html_code = r'''<!DOCTYPE html>
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')
       .replace(/đ/g, 'd');
+  }
+
+  function countTotalSongsInState(stateObj) {
+    if (!stateObj || !stateObj.setlists) return 0;
+    return Object.values(stateObj.setlists).reduce((acc, sl) => acc + ((sl && Array.isArray(sl.songs)) ? sl.songs.length : 0), 0);
+  }
+
+  function formatSyncTimestamp(ts) {
+    if (!ts || isNaN(ts)) return 'chưa có';
+    try {
+      const d = new Date(Number(ts));
+      return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        + ' ' + d.toLocaleDateString('vi-VN');
+    } catch (_) {
+      return String(ts);
+    }
+  }
+
+  function updateCloudLastSyncInfo(extraText = '') {
+    const el = document.getElementById('cloud-last-sync-info');
+    if (!el) return;
+    const localCount = countTotalSongsInState(appState);
+    const localTime = formatSyncTimestamp(appState.lastModifiedAt);
+    const cloudTime = formatSyncTimestamp(cloudRemoteUpdatedAt);
+    el.textContent = `Máy này (${getDeviceLabel()}): ${localCount} bài (${localTime}) • Cloud: ${cloudTime}${extraText ? ' • ' + extraText : ''}`;
   }
 
   function ensureSetlistGroupsInitialized() {
@@ -943,14 +986,18 @@ html_code = r'''<!DOCTYPE html>
   }
 
   async function saveAppState(options = {}) {
-    const { syncCloud = true, silent = false } = options;
+    const { syncCloud = true, silent = false, touchTimestamp = true } = options;
     ensureSetlistGroupsInitialized();
-    const persisted = await dbPut('state', 'appState', appState);
-    if (!persisted && !silent && StorageEngine.activeMode === 'memory') {
-      StorageEngine.showToast('Đã cập nhật trên RAM (bộ nhớ trình duyệt đang bị chặn).', 'warn');
+    if (touchTimestamp) {
+      appState.lastModifiedAt = Date.now();
+      appState.lastModifiedBy = getDeviceLabel();
     }
+    await dbPut('state', 'appState', appState);
+    updateCloudLastSyncInfo();
     if (syncCloud && sbEnabled) {
-      await pushStateToSupabase();
+      await pushStateToSupabase(false);
+    } else if (!silent && !sbEnabled && StorageEngine.activeMode === 'memory') {
+      StorageEngine.showToast('Đã lưu trên RAM (chưa bật Cloud).', 'warn');
     }
   }
 
@@ -1032,7 +1079,7 @@ html_code = r'''<!DOCTYPE html>
     const visibleLists = getFilteredSetlistsByGroup();
     if (visibleLists.length > 0 && !visibleLists.some((s) => s.id === appState.currentSetlistId)) {
       appState.currentSetlistId = visibleLists[0].id;
-      await saveAppState();
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
       renderSetlistSelect();
     }
     renderSongList();
@@ -1087,7 +1134,7 @@ html_code = r'''<!DOCTYPE html>
 
   async function switchSetlist(id) {
     appState.currentSetlistId = id;
-    await saveAppState({ syncCloud: false });
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
     renderSongList();
   }
 
@@ -1270,6 +1317,8 @@ html_code = r'''<!DOCTYPE html>
     const customGroupName = document.getElementById('upload-group-name').value.trim();
     const sl = resolveTargetSetlistForUpload(validFiles, isFolder);
     let lastId = null;
+    let cloudUploadOk = 0;
+    let cloudUploadFail = 0;
 
     for (const file of validFiles) {
       const lower = file.name.toLowerCase();
@@ -1281,7 +1330,12 @@ html_code = r'''<!DOCTYPE html>
       const mimeType = isPdf ? 'application/pdf' : (isTxt ? 'text/plain' : (file.type || 'image/jpeg'));
 
       await dbPut('files', fileId, { data: buffer, mimeType });
-      const cloudPath = sbEnabled ? await uploadFileToSupabaseStorage(fileId, buffer, mimeType, isPdf ? 'pdf' : (isTxt ? 'txt' : 'jpg')) : null;
+      let cloudPath = null;
+      if (sbEnabled) {
+        cloudPath = await uploadFileToSupabaseStorage(fileId, buffer, mimeType, isPdf ? 'pdf' : (isTxt ? 'txt' : 'jpg'));
+        if (cloudPath) cloudUploadOk++;
+        else cloudUploadFail++;
+      }
       const rhythm = detectRhythmForFile(file, mode === 'rhythm_group' ? customGroupName : '');
       const textContent = isTxt ? new TextDecoder('utf-8').decode(buffer) : undefined;
 
@@ -1303,7 +1357,11 @@ html_code = r'''<!DOCTYPE html>
     renderSetlistSelect();
     renderSongList();
     if (lastId) openSong(lastId);
-    StorageEngine.showToast(`Đã tải ${validFiles.length} file vào "${sl.name}"`);
+    if (sbEnabled && cloudUploadFail > 0) {
+      StorageEngine.showToast(`Đã lưu ${validFiles.length} file. Cloud Storage lỗi ${cloudUploadFail} file (kiểm tra bucket 'sheets').`, 'warn');
+    } else {
+      StorageEngine.showToast(`Đã tải ${validFiles.length} file vào "${sl.name}"${sbEnabled ? ' & đồng bộ Cloud' : ''}`);
+    }
   }
 
   document.getElementById('file-input').addEventListener('change', async (e) => {
@@ -1509,7 +1567,8 @@ html_code = r'''<!DOCTYPE html>
     if (song.type === 'chord' || song.type === 'txt') {
       pageControls.style.display = 'none';
       if (!song.chordText && song.fileId) {
-        const rec = await dbGet('files', song.fileId);
+        let rec = await dbGet('files', song.fileId);
+        if ((!rec || !rec.data) && sbEnabled) rec = await downloadFileFromSupabaseStorage(song);
         if (rec && rec.data) song.chordText = new TextDecoder('utf-8').decode(rec.data);
       }
       renderChordSheetView(song);
@@ -1518,11 +1577,17 @@ html_code = r'''<!DOCTYPE html>
 
     let fileRecord = song.fileId ? await dbGet('files', song.fileId) : null;
     if ((!fileRecord || !fileRecord.data) && sbEnabled) {
-      wrapper.innerHTML = '<div style="color:#ffd54f;">Đang tải file từ Supabase Cloud...</div>';
+      wrapper.innerHTML = '<div style="color:#ffd54f;">☁️ Đang tải file PDF/JPG từ Supabase Cloud...</div>';
       fileRecord = await downloadFileFromSupabaseStorage(song);
     }
     if (!fileRecord || !fileRecord.data) {
-      wrapper.innerHTML = `<div class="empty-state" style="color:#ff5252;">Không tìm thấy dữ liệu file cho "${escapeHtml(song.title)}".</div>`;
+      wrapper.innerHTML = `
+        <div class="empty-state" style="color:#ff8a80;">
+          <h3 style="margin-top:0;">Chưa có dữ liệu file trên máy này</h3>
+          <p>Bài <b>"${escapeHtml(song.title)}"</b> đã có tên từ Cloud nhưng file PDF/JPG chưa tải được từ Supabase Storage bucket <code>sheets</code>.</p>
+          <p style="font-size:0.86em; color:#ccc;">Hãy kiểm tra trên máy tính đã tải file lên chưa, hoặc dùng nút <b>💾 Export</b> trên PC rồi <b>📂 Import</b> sang iPad.</p>
+          <button type="button" class="web-btn" onclick="openSong('${escapeHtml(song.id)}')">↻ Thử tải lại từ Cloud</button>
+        </div>`;
       return;
     }
 
@@ -1770,7 +1835,15 @@ html_code = r'''<!DOCTYPE html>
       }
     }
     updateNotesBadge(song.notes);
-    await saveAppState({ syncCloud: false });
+    await saveAppState({ syncCloud: false, silent: true });
+
+    // Tự động đẩy ghi chú lên Cloud sau 1.2 giây ngừng gõ để iPad nhận ngay
+    if (sbEnabled) {
+      clearTimeout(notesSaveDebounceTimer);
+      notesSaveDebounceTimer = setTimeout(() => {
+        pushStateToSupabase(false);
+      }, 1200);
+    }
   }
 
   function updateNotesBadge(n) {
@@ -1883,7 +1956,7 @@ html_code = r'''<!DOCTYPE html>
   async function openSongFromAnySetlist(slId, songId) {
     if (slId && slId !== appState.currentSetlistId && appState.setlists[slId]) {
       appState.currentSetlistId = slId;
-      await saveAppState({ syncCloud: false });
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
       renderSetlistSelect();
     }
     await openSong(songId);
@@ -2327,7 +2400,13 @@ html_code = r'''<!DOCTYPE html>
     const client = window.supabase.createClient(urlVal, keyVal);
     const { error } = await client.from('setlists').upsert({
       room_id: roomId,
-      data: { currentSetlistId: firstId, setlists: selected, midiControls: appState.midiControls },
+      data: {
+        currentSetlistId: firstId,
+        setlists: selected,
+        midiControls: appState.midiControls,
+        lastModifiedAt: Date.now(),
+        lastModifiedBy: getDeviceLabel()
+      },
       updated_at: Date.now()
     }, { onConflict: 'room_id' });
     document.getElementById('share-setlists-status').textContent = error ? `❌ ${error.message}` : `✅ Đã đẩy ${checked.length} Setlist lên "${roomId}".`;
@@ -2369,10 +2448,10 @@ html_code = r'''<!DOCTYPE html>
         }
       }
       appState = parsed.appState;
-      await saveAppState({ syncCloud: false });
+      await saveAppState({ syncCloud: true, touchTimestamp: true });
       renderSetlistSelect();
       renderSongList();
-      StorageEngine.showToast('Khôi phục dữ liệu thành công.');
+      StorageEngine.showToast('Khôi phục & đồng bộ dữ liệu thành công.');
     } catch (err) {
       StorageEngine.showToast('Lỗi Import: ' + err.message, 'error');
     }
@@ -2394,14 +2473,14 @@ html_code = r'''<!DOCTYPE html>
     appState.midiControls = appState.midiControls || { prev: null, next: null };
     appState.midiControls[which] = null;
     updatePedalTagsUI();
-    await saveAppState({ syncCloud: false });
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
   }
   async function clearActiveSongMidi() {
     const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
     if (!song) return;
     song.midi = null;
     renderSongList();
-    await saveAppState({ syncCloud: false });
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
   }
   function toggleLearn(mode) {
     learnMode = learnMode === mode ? null : mode;
@@ -2421,7 +2500,7 @@ html_code = r'''<!DOCTYPE html>
   }
   function initMIDI() {
     if (typeof navigator.requestMIDIAccess !== 'function') {
-      setMidiStatus('ℹ️ Trình duyệt không hỗ trợ WebMIDI', '#aaa');
+      setMidiStatus('ℹ️ Trình duyệt này không hỗ trợ WebMIDI', '#aaa');
       return;
     }
     navigator.requestMIDIAccess().then((acc) => {
@@ -2444,7 +2523,7 @@ html_code = r'''<!DOCTYPE html>
         renderSongList();
       } else if (learnMode === 'prev') appState.midiControls.prev = sig;
       else if (learnMode === 'next') appState.midiControls.next = sig;
-      await saveAppState({ syncCloud: false });
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
       updatePedalTagsUI();
       toggleLearn(null);
       return;
@@ -2457,7 +2536,7 @@ html_code = r'''<!DOCTYPE html>
     }
   }
 
-  // ================= SUPABASE CLOUD SYNC =================
+  // ================= SUPABASE CLOUD SYNC (CHỐNG GHI ĐÈ & ĐỒNG BỘ 2 CHIỀU) =================
   function updateCloudBadge(text, color = '#a5d6a7') {
     const el = document.getElementById('cloud-status-badge');
     if (el) { el.textContent = text; el.style.color = color; }
@@ -2466,18 +2545,67 @@ html_code = r'''<!DOCTYPE html>
   function loadSupabaseSettingsUI() {
     const base = appState.supabaseConfig || {};
     const cfg = {
-      roomId: DEFAULT_SUPABASE_CONFIG.roomId || base.roomId || 'genos2_default_room',
-      url: DEFAULT_SUPABASE_CONFIG.url || base.url || '',
-      key: DEFAULT_SUPABASE_CONFIG.key || base.key || ''
+      roomId: base.roomId || DEFAULT_SUPABASE_CONFIG.roomId || 'Duy_Hinh',
+      url: base.url || DEFAULT_SUPABASE_CONFIG.url || '',
+      key: base.key || DEFAULT_SUPABASE_CONFIG.key || ''
     };
     document.getElementById('sb-room-id').value = cfg.roomId;
     document.getElementById('sb-url').value = cfg.url;
     document.getElementById('sb-key').value = cfg.key;
+    updateCloudLastSyncInfo();
     if (cfg.url && cfg.key) connectAndSyncSupabase(false);
   }
 
+  function mergeSetlistsSafely(localState, remoteData) {
+    const mergedGroups = Array.from(new Set([
+      ...(Array.isArray(localState.setlistGroups) ? localState.setlistGroups : []),
+      ...(Array.isArray(remoteData.setlistGroups) ? remoteData.setlistGroups : []),
+      ...PRESET_SETLIST_GROUPS
+    ]));
+
+    const mergedSetlists = {};
+    const localLists = localState.setlists || {};
+    const remoteLists = remoteData.setlists || {};
+    const allIds = new Set([...Object.keys(localLists), ...Object.keys(remoteLists)]);
+
+    allIds.forEach((slId) => {
+      const lSl = localLists[slId];
+      const rSl = remoteLists[slId];
+      if (rSl && !lSl) {
+        mergedSetlists[slId] = JSON.parse(JSON.stringify(rSl));
+      } else if (lSl && !rSl) {
+        mergedSetlists[slId] = JSON.parse(JSON.stringify(lSl));
+      } else if (lSl && rSl) {
+        // Hợp nhất danh sách bài hát theo song.id hoặc tiêu đề để không mất dữ liệu từ bất kỳ máy nào
+        const baseSl = JSON.parse(JSON.stringify(rSl));
+        const seenIds = new Set((baseSl.songs || []).map((s) => s.id));
+        (lSl.songs || []).forEach((ls) => {
+          if (!seenIds.has(ls.id)) {
+            baseSl.songs.push(JSON.parse(JSON.stringify(ls)));
+            seenIds.add(ls.id);
+          } else {
+            // Giữ lại cloudPath nếu một trong hai bên đã upload lên Storage
+            const target = baseSl.songs.find((x) => x.id === ls.id);
+            if (target && !target.cloudPath && ls.cloudPath) target.cloudPath = ls.cloudPath;
+          }
+        });
+        mergedSetlists[slId] = baseSl;
+      }
+    });
+
+    return {
+      ...localState,
+      currentSetlistId: mergedSetlists[localState.currentSetlistId]
+        ? localState.currentSetlistId
+        : (remoteData.currentSetlistId || Object.keys(mergedSetlists)[0] || 'default'),
+      setlistGroups: mergedGroups,
+      setlists: mergedSetlists,
+      midiControls: remoteData.midiControls || localState.midiControls
+    };
+  }
+
   async function connectAndSyncSupabase(showAlert = false) {
-    const roomVal = document.getElementById('sb-room-id').value.trim() || 'genos2_default_room';
+    const roomVal = document.getElementById('sb-room-id').value.trim() || 'Duy_Hinh';
     const urlVal = document.getElementById('sb-url').value.trim().replace(/\/$/, '');
     const keyVal = document.getElementById('sb-key').value.trim();
     if (!urlVal || !keyVal || typeof window.supabase === 'undefined') {
@@ -2487,12 +2615,11 @@ html_code = r'''<!DOCTYPE html>
     try {
       sbClient = window.supabase.createClient(urlVal, keyVal);
       sbEnabled = true;
-      sbRoomId = roomVal.replace(/[^a-zA-Z0-9_-]/g, '_') || 'genos2_default_room';
+      sbRoomId = roomVal.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Duy_Hinh';
       appState.supabaseConfig = { url: urlVal, key: keyVal, roomId: roomVal };
-      await saveAppState({ syncCloud: false, silent: true });
+      await saveAppState({ syncCloud: false, silent: true, touchTimestamp: false });
       updateCloudBadge('Đã kết nối', '#4caf50');
-      await pullFromSupabase(false);
-      if (showAlert) StorageEngine.showToast('Đã đồng bộ Supabase Cloud.');
+      await smartSyncWithSupabase(showAlert);
       return true;
     } catch (err) {
       sbEnabled = false;
@@ -2502,24 +2629,151 @@ html_code = r'''<!DOCTYPE html>
     }
   }
 
-  async function pushStateToSupabase() {
+  async function smartSyncWithSupabase(showToastMsg = false) {
+    if (!sbEnabled || !sbClient || isPullingCloud) return;
+    isPullingCloud = true;
+    try {
+      updateCloudBadge('Đang đồng bộ...', '#ffd54f');
+      const { data: row, error } = await sbClient
+        .from('setlists')
+        .select('data, updated_at')
+        .eq('room_id', sbRoomId)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      const localSongsCount = countTotalSongsInState(appState);
+      const localTs = Number(appState.lastModifiedAt || 0);
+
+      if (!row || !row.data || !row.data.setlists) {
+        // Cloud chưa có dữ liệu -> đẩy máy này lên nếu máy này có bài
+        if (localSongsCount > 0 || Object.keys(appState.setlists || {}).length > 1) {
+          await pushStateToSupabase(showToastMsg);
+        } else {
+          updateCloudBadge('Sẵn sàng (Cloud trống)', '#a5d6a7');
+        }
+        return;
+      }
+
+      const remoteData = row.data;
+      const remoteTs = Number(remoteData.lastModifiedAt || row.updated_at || 0);
+      const remoteSongsCount = countTotalSongsInState(remoteData);
+      cloudRemoteUpdatedAt = remoteTs;
+
+      // Trường hợp 1: Máy này (vd: iPad mới mở / vừa bị Safari xóa cache) chưa có bài nhưng Cloud có bài -> Tải từ Cloud về
+      if (localSongsCount === 0 && remoteSongsCount > 0) {
+        await applyRemoteStateToLocal(remoteData, remoteTs);
+        updateCloudBadge('Đã tải từ Cloud', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast(`☁️ Đã tải ${remoteSongsCount} bài từ Cloud về ${getDeviceLabel()}.`);
+        return;
+      }
+
+      // Trường hợp 2: Máy này có chỉnh sửa mới hơn Cloud -> Đẩy máy này lên Cloud
+      if (localTs > remoteTs + 1500) {
+        await pushStateToSupabase(showToastMsg);
+        return;
+      }
+
+      // Trường hợp 3: Cloud mới hơn máy này -> Cập nhật từ Cloud về máy này
+      if (remoteTs > localTs + 1500) {
+        await applyRemoteStateToLocal(remoteData, remoteTs);
+        updateCloudBadge('Đã đồng bộ', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast(`☁️ Đã cập nhật bản mới nhất từ ${remoteData.lastModifiedBy || 'Cloud'}.`);
+        return;
+      }
+
+      // Trường hợp 4: Hai bên ngang thời điểm nhưng số bài lệch nhau -> Hợp nhất an toàn
+      if (localSongsCount !== remoteSongsCount) {
+        const keepCfg = appState.supabaseConfig;
+        appState = mergeSetlistsSafely(appState, remoteData);
+        appState.supabaseConfig = keepCfg;
+        await saveAppState({ syncCloud: true, silent: true, touchTimestamp: true });
+        renderSetlistSelect();
+        renderSongList();
+        updateCloudBadge('Đã hợp nhất', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast('☁️ Đã hợp nhất danh sách giữa PC và iPad.');
+        return;
+      }
+
+      updateCloudBadge('Đã đồng bộ', '#4caf50');
+      updateCloudLastSyncInfo();
+      if (showToastMsg) StorageEngine.showToast('☁️ Dữ liệu PC và iPad đã khớp nhau.');
+    } catch (err) {
+      updateCloudBadge('Lỗi đồng bộ', '#ffb74d');
+      if (showToastMsg) StorageEngine.showToast('Lỗi đồng bộ Cloud: ' + err.message, 'error');
+    } finally {
+      isPullingCloud = false;
+    }
+  }
+
+  async function applyRemoteStateToLocal(remoteData, remoteTs) {
+    const keepCfg = appState.supabaseConfig;
+    appState = {
+      ...appState,
+      currentSetlistId: remoteData.currentSetlistId || appState.currentSetlistId,
+      setlistGroups: remoteData.setlistGroups || appState.setlistGroups,
+      setlists: remoteData.setlists,
+      midiControls: remoteData.midiControls || appState.midiControls,
+      supabaseConfig: keepCfg,
+      lastModifiedAt: remoteTs || Date.now(),
+      lastModifiedBy: remoteData.lastModifiedBy || 'Cloud'
+    };
+    ensureSetlistGroupsInitialized();
+    await dbPut('state', 'appState', appState);
+    renderSetlistSelect();
+    renderSongList();
+    updatePedalTagsUI();
+    updateCloudLastSyncInfo();
+  }
+
+  async function pushStateToSupabase(showToastMsg = false) {
     if (!sbEnabled || !sbClient) return;
     try {
+      updateCloudBadge('Đang đẩy lên...', '#ffd54f');
+      const nowTs = appState.lastModifiedAt || Date.now();
+      appState.lastModifiedAt = nowTs;
+      appState.lastModifiedBy = getDeviceLabel();
+
       const payload = {
         currentSetlistId: appState.currentSetlistId,
         setlistGroups: appState.setlistGroups,
         setlists: appState.setlists,
-        midiControls: appState.midiControls
+        midiControls: appState.midiControls,
+        lastModifiedAt: nowTs,
+        lastModifiedBy: appState.lastModifiedBy
       };
       const { error } = await sbClient.from('setlists').upsert({
         room_id: sbRoomId,
         data: payload,
-        updated_at: Date.now()
+        updated_at: nowTs
       }, { onConflict: 'room_id' });
       if (error) throw error;
+      cloudRemoteUpdatedAt = nowTs;
       updateCloudBadge('Đã đồng bộ', '#4caf50');
-    } catch (_) {
+      updateCloudLastSyncInfo();
+      if (showToastMsg) StorageEngine.showToast(`⬆ Đã đẩy ${countTotalSongsInState(appState)} bài từ ${getDeviceLabel()} lên Cloud.`);
+    } catch (err) {
       updateCloudBadge('Lỗi lưu DB', '#ffb74d');
+      if (showToastMsg) StorageEngine.showToast('Lỗi đẩy lên Supabase: ' + err.message, 'error');
+    }
+  }
+
+  async function forcePushLocalToSupabase() {
+    if (!sbEnabled) {
+      const ok = await connectAndSyncSupabase(false);
+      if (!ok) return;
+    }
+    appState.lastModifiedAt = Date.now();
+    appState.lastModifiedBy = getDeviceLabel();
+    await dbPut('state', 'appState', appState);
+    await pushStateToSupabase(true);
+  }
+
+  async function syncNowSmart() {
+    if (!sbEnabled) {
+      await connectAndSyncSupabase(true);
+    } else {
+      await smartSyncWithSupabase(true);
     }
   }
 
@@ -2527,9 +2781,40 @@ html_code = r'''<!DOCTYPE html>
     if (!sbEnabled || !sbClient) return null;
     try {
       const path = `${sbRoomId}/${fileId}.${ext}`;
-      const { error } = await sbClient.storage.from('sheets').upload(path, new Blob([arrayBuffer], { type: mimeType }), { contentType: mimeType, upsert: true });
+      const { error } = await sbClient.storage.from('sheets').upload(
+        path,
+        new Blob([arrayBuffer], { type: mimeType }),
+        { contentType: mimeType, upsert: true }
+      );
       return error ? null : path;
     } catch (_) { return null; }
+  }
+
+  async function syncAllMissingFilesToCloud() {
+    if (!sbEnabled || !sbClient) {
+      StorageEngine.showToast('Chưa kết nối Supabase Cloud.', 'warn');
+      return;
+    }
+    let uploaded = 0;
+    let failed = 0;
+    for (const sl of Object.values(appState.setlists || {})) {
+      for (const song of (sl.songs || [])) {
+        if (!song.fileId || song.cloudPath) continue;
+        const rec = await dbGet('files', song.fileId);
+        if (!rec || !rec.data) continue;
+        const ext = song.type === 'pdf' ? 'pdf' : (song.type === 'txt' ? 'txt' : 'jpg');
+        const mime = rec.mimeType || (song.type === 'pdf' ? 'application/pdf' : 'image/jpeg');
+        const p = await uploadFileToSupabaseStorage(song.fileId, rec.data, mime, ext);
+        if (p) { song.cloudPath = p; uploaded++; }
+        else failed++;
+      }
+    }
+    if (uploaded > 0) await saveAppState({ syncCloud: true, silent: true });
+    if (failed > 0) {
+      StorageEngine.showToast(`Đã đẩy ${uploaded} file, lỗi ${failed} file (kiểm tra bucket 'sheets' trên Supabase).`, 'warn');
+    } else {
+      StorageEngine.showToast(uploaded > 0 ? `☁️ Đã đẩy ${uploaded} file PDF/JPG lên Cloud.` : 'Tất cả file trên máy này đã có trên Cloud.');
+    }
   }
 
   async function downloadFileFromSupabaseStorage(song) {
@@ -2540,39 +2825,53 @@ html_code = r'''<!DOCTYPE html>
       const { data, error } = await sbClient.storage.from('sheets').download(path);
       if (error || !data) return null;
       const buf = await data.arrayBuffer();
-      const rec = { data: buf, mimeType: song.type === 'pdf' ? 'application/pdf' : (data.type || 'image/jpeg') };
+      const mimeType = song.type === 'pdf'
+        ? 'application/pdf'
+        : (song.type === 'txt' ? 'text/plain' : (data.type || 'image/jpeg'));
+      const rec = { data: buf, mimeType };
       if (song.fileId) await dbPut('files', song.fileId, rec);
       return rec;
     } catch (_) { return null; }
   }
 
-  async function pullFromSupabase(showAlert = false) {
-    if (!sbEnabled || !sbClient) return;
+  async function pullFromSupabase(showAlert = false, forceOverwrite = false) {
+    if (!sbEnabled || !sbClient) {
+      const ok = await connectAndSyncSupabase(false);
+      if (!ok) return;
+    }
+    if (!forceOverwrite) {
+      await smartSyncWithSupabase(showAlert);
+      return;
+    }
     try {
       updateCloudBadge('Đang tải...', '#ffd54f');
-      const { data: row, error } = await sbClient.from('setlists').select('data').eq('room_id', sbRoomId).maybeSingle();
+      const { data: row, error } = await sbClient.from('setlists').select('data, updated_at').eq('room_id', sbRoomId).maybeSingle();
       if (error) throw error;
       if (row && row.data && row.data.setlists) {
-        const keepCfg = appState.supabaseConfig;
-        appState = {
-          ...appState,
-          currentSetlistId: row.data.currentSetlistId || appState.currentSetlistId,
-          setlistGroups: row.data.setlistGroups || appState.setlistGroups,
-          setlists: row.data.setlists,
-          midiControls: row.data.midiControls || appState.midiControls,
-          supabaseConfig: keepCfg
-        };
-        await saveAppState({ syncCloud: false, silent: true });
-        renderSetlistSelect();
-        renderSongList();
-        updatePedalTagsUI();
-        if (showAlert) StorageEngine.showToast('Đã tải Setlist mới nhất từ Cloud.');
+        const remoteTs = Number(row.data.lastModifiedAt || row.updated_at || Date.now());
+        cloudRemoteUpdatedAt = remoteTs;
+        await applyRemoteStateToLocal(row.data, remoteTs);
+        updateCloudBadge('Đã tải từ Cloud', '#4caf50');
+        if (showAlert) StorageEngine.showToast(`⬇ Đã tải ${countTotalSongsInState(appState)} bài từ Cloud về ${getDeviceLabel()}.`);
+      } else {
+        updateCloudBadge('Cloud trống', '#ffb74d');
+        if (showAlert) StorageEngine.showToast('Phòng Cloud hiện chưa có dữ liệu.', 'warn');
       }
-      updateCloudBadge('Đã đồng bộ', '#4caf50');
-    } catch (_) {
+    } catch (err) {
       updateCloudBadge('Lỗi tải Cloud', '#ffb74d');
+      if (showAlert) StorageEngine.showToast('Lỗi tải Cloud: ' + err.message, 'error');
     }
   }
+
+  // Tự động kiểm tra đồng bộ lại khi iPad mở lại app từ nền (visibilitychange / focus)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sbEnabled) {
+      smartSyncWithSupabase(false);
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (sbEnabled) smartSyncWithSupabase(false);
+  });
 
   // ================= KHỞI ĐỘNG =================
   window.addEventListener('DOMContentLoaded', async () => {
@@ -2600,4 +2899,4 @@ html_code = r'''<!DOCTYPE html>
   });
 </script>
 </body>
-</html>'''
+</html>
