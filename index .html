@@ -1,0 +1,3421 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Genos2 Sheet">
+  <meta name="theme-color" content="#121212">
+  <meta name="format-detection" content="telephone=no">
+  <title>Genos2 Pro-Notenpult & Sheet Manager</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script>
+    (function setupIPadPWA() {
+      const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+        <rect width="512" height="512" rx="108" fill="#161a22"/>
+        <rect x="28" y="28" width="456" height="456" rx="88" fill="none" stroke="#2b579a" stroke-width="8"/>
+        <rect x="76" y="156" width="360" height="220" rx="22" fill="#f7f8fa"/>
+        <rect x="124" y="156" width="32" height="132" rx="4" fill="#181b20"/>
+        <rect x="176" y="156" width="32" height="132" rx="4" fill="#181b20"/>
+        <rect x="268" y="156" width="32" height="132" rx="4" fill="#181b20"/>
+        <rect x="320" y="156" width="32" height="132" rx="4" fill="#181b20"/>
+        <rect x="372" y="156" width="32" height="132" rx="4" fill="#181b20"/>
+        <text x="256" y="116" text-anchor="middle" fill="#ffd54f" font-family="system-ui, -apple-system, sans-serif" font-size="52" font-weight="800">GENOS2</text>
+      </svg>`;
+      const iconDataUrl = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(iconSvg);
+
+      const appleTouch = document.createElement("link");
+      appleTouch.rel = "apple-touch-icon";
+      appleTouch.href = iconDataUrl;
+      document.head.appendChild(appleTouch);
+
+      const manifestObj = {
+        name: "Genos2 Pro-Notenpult",
+        short_name: "Genos2 Sheet",
+        start_url: ".",
+        display: "standalone",
+        background_color: "#121212",
+        theme_color: "#121212",
+        orientation: "any",
+        icons: [{ src: iconDataUrl, sizes: "512x512", type: "image/svg+xml", purpose: "any maskable" }]
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
+      const manifestLink = document.createElement("link");
+      manifestLink.rel = "manifest";
+      manifestLink.href = URL.createObjectURL(manifestBlob);
+      document.head.appendChild(manifestLink);
+    })();
+  </script>
+  <style>
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; user-select: none; }
+    body { margin: 0; display: flex; height: 100vh; height: 100dvh; background: #121212; color: #fff; overflow: hidden; -webkit-touch-callout: none; }
+    button, a.web-link, select, li { touch-action: manipulation; }
+
+    #storage-fallback-banner {
+      display: none;
+      background: #4e342e;
+      border: 1px solid #ff8a65;
+      color: #ffccbc;
+      font-size: 0.75em;
+      line-height: 1.35;
+      padding: 6px 8px;
+      border-radius: 6px;
+      margin-bottom: 6px;
+    }
+    #storage-fallback-banner.visible { display: block; }
+
+    #toast-container {
+      position: fixed;
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      right: calc(16px + env(safe-area-inset-right));
+      z-index: 200;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: min(380px, 92vw);
+      pointer-events: none;
+    }
+    .toast-item {
+      background: rgba(30, 30, 30, 0.96);
+      color: #fff;
+      border-left: 4px solid #4caf50;
+      border-top: 1px solid #3c3c3c;
+      border-right: 1px solid #3c3c3c;
+      border-bottom: 1px solid #3c3c3c;
+      padding: 8px 12px;
+      border-radius: 6px;
+      font-size: 0.82em;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+    }
+    .toast-item.warn { border-left-color: #ffb74d; color: #ffe0b2; }
+    .toast-item.error { border-left-color: #ff5252; color: #ffcdd2; }
+
+    #sidebar-backdrop { display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); z-index: 15; }
+    #sidebar-backdrop.visible { display: block; }
+
+    @media (max-width: 1180px) {
+      #sidebar {
+        width: min(340px, 86vw);
+        position: fixed;
+        top: 0; bottom: 0; left: 0;
+        height: 100dvh;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+        padding: calc(10px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)) 10px;
+        box-shadow: 4px 0 24px rgba(0,0,0,0.8);
+      }
+      #sidebar.hidden { margin-left: calc(-1 * min(340px, 86vw) - 10px); }
+      #song-list { min-height: 220px; overflow-y: visible; flex: none; }
+      #main { width: 100vw; padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom); }
+      #topbar { padding: 6px 8px; gap: 5px; }
+      button, a.web-link { min-height: 38px; padding: 7px 10px; font-size: 0.84em; }
+      button.icon-btn, button.danger { min-height: 36px; min-width: 36px; padding: 6px 9px; font-size: 0.86em; }
+      select { min-height: 38px; font-size: 0.88em; max-width: 100%; }
+      .web-search-box input, .library-filter-box input { min-height: 38px; font-size: 16px; }
+      .notes-grid input, #song-memo, .modal-box input, .modal-box textarea { font-size: 16px; }
+      .notes-grid input { min-width: 45%; }
+      #song-list li { padding: 10px 8px; margin-bottom: 6px; }
+      .chord-sheet-view { padding: 14px; font-size: 1.05em; line-height: 1.75; }
+    }
+
+    #sidebar { width: 350px; background: #1e1e1e; border-right: 1px solid #333; display: flex; flex-direction: column; padding: 12px; transition: margin-left 0.25s; z-index: 20; overflow-x: hidden; }
+    #sidebar.hidden { margin-left: -350px; }
+
+    .setlist-bar { display: flex; gap: 4px; margin-bottom: 8px; align-items: center; width: 100%; min-width: 0; }
+    select { flex: 1; min-width: 0; background: #2a2a2a; color: #fff; border: 1px solid #444; padding: 6px 7px; border-radius: 6px; font-weight: bold; font-size: 0.86em; outline: none; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+    .setlist-bar.compact-setlist-row { gap: 4px; flex-wrap: nowrap; }
+    .setlist-bar.compact-setlist-row button { flex: 0 0 auto; padding: 6px 7px; min-width: 28px; min-height: 34px; font-size: 0.78em; }
+    .setlist-group-row { display: flex; gap: 4px; margin-bottom: 6px; align-items: center; width: 100%; min-width: 0; }
+    .setlist-group-row select { background: #182332; border-color: #3b6998; color: #ffd54f; font-size: 0.8em; }
+    .setlist-group-row button { flex: 0 0 auto; padding: 5px 7px; min-width: 28px; min-height: 32px; font-size: 0.76em; }
+
+    .web-search-box { background: #252525; padding: 8px; border-radius: 6px; border: 1px solid #383838; margin-bottom: 8px; }
+    .web-search-box input { width: 100%; background: #141414; border: 1px solid #444; color: #fff; padding: 7px 9px; border-radius: 4px; font-size: 0.85em; margin-bottom: 6px; user-select: text; -webkit-user-select: text; }
+
+    #main { flex: 1; display: flex; flex-direction: column; background: #000; position: relative; min-width: 0; }
+    #topbar { min-height: 48px; background: #1a1a1a; display: flex; align-items: center; justify-content: space-between; padding: 5px 10px; border-bottom: 1px solid #333; gap: 6px; flex-wrap: wrap; }
+    .topbar-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+    #tempo-box { display: flex; align-items: center; gap: 6px; background: #252525; padding: 4px 8px; border-radius: 6px; border: 1px solid #383838; }
+    #beat-led { width: 12px; height: 12px; border-radius: 50%; background: #444; transition: background 0.05s, box-shadow 0.05s; }
+    #beat-led.flash { background: #00e676; box-shadow: 0 0 10px #00e676; }
+    #bpm-display { font-weight: bold; font-size: 0.85em; min-width: 62px; text-align: center; color: #4caf50; }
+
+    #notes-panel { background: #222; border-bottom: 1px solid #3a3a3a; padding: 10px 15px; display: none; flex-direction: column; gap: 8px; }
+    #notes-panel.open { display: flex; }
+    .notes-grid { display: flex; gap: 8px; flex-wrap: wrap; }
+    .notes-grid input { flex: 1; min-width: 110px; background: #151515; border: 1px solid #444; color: #fff; padding: 6px 8px; border-radius: 4px; font-size: 0.85em; user-select: text; -webkit-user-select: text; }
+    #song-memo { width: 100%; height: 50px; background: #151515; border: 1px solid #444; color: #fff; padding: 6px 8px; border-radius: 4px; font-size: 0.85em; resize: none; user-select: text; -webkit-user-select: text; }
+    #notes-badge { background: #1e3a2f; border: 1px solid #2e7d32; color: #a5d6a7; padding: 4px 12px; font-size: 0.82em; display: none; justify-content: space-between; align-items: center; cursor: pointer; }
+
+    #viewer { flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; position: relative; background: #0d0d0d; }
+    #viewer.zoomed { align-items: flex-start; justify-content: flex-start; }
+    #content-wrapper { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 8px 8px 56px 8px; }
+    #viewer.zoomed #content-wrapper { width: auto; height: auto; min-width: 100%; min-height: 100%; }
+
+    canvas, img.sheet-img { max-width: 100%; max-height: 100%; object-fit: contain; box-shadow: 0 4px 20px rgba(0,0,0,0.6); background: #fff; }
+    #viewer.zoomed canvas, #viewer.zoomed img.sheet-img { max-width: none; max-height: none; }
+    iframe.pdf-fallback { width: 100%; height: 100%; border: none; background: #fff; }
+    .web-embed-container { width: 100%; height: 100%; display: flex; flex-direction: column; background: #181818; border-radius: 6px; overflow: hidden; border: 1px solid #333; }
+    .web-embed-bar { background: #222; padding: 8px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; border-bottom: 1px solid #333; flex-wrap: wrap; font-size: 0.82em; }
+    .web-embed-frame { flex: 1; width: 100%; height: 100%; border: none; background: #fff; }
+
+    .chord-sheet-view { width: 100%; max-width: 960px; min-height: 100%; background: #161616; color: #f5f5f5; padding: 24px 32px 56px 32px; line-height: 1.9; font-size: 1.2em; user-select: text; -webkit-user-select: text; align-self: flex-start; font-family: 'Courier New', Courier, monospace; border-radius: 6px; border: 1px solid #2c2c2c; }
+    .chord-sheet-header { border-bottom: 1px solid #333; padding-bottom: 12px; margin-bottom: 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; font-family: system-ui, sans-serif; }
+    .chord-token { color: #ffd54f; font-weight: bold; background: #2c2614; padding: 1px 6px; border-radius: 4px; margin: 0 2px; border: 1px solid #52451e; }
+    .chord-line-above { color: #ffd54f; font-weight: bold; white-space: pre-wrap; margin-bottom: -4px; }
+    .lyric-line { white-space: pre-wrap; }
+
+    .modal-backdrop { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.85); z-index: 110; align-items: center; justify-content: center; padding: 16px; }
+    .modal-backdrop.open { display: flex; }
+    .modal-box { background: #1e1e1e; border: 1px solid #444; border-radius: 8px; width: 100%; max-width: 720px; padding: 18px; display: flex; flex-direction: column; gap: 10px; max-height: 92vh; overflow-y: auto; }
+    .modal-box input, .modal-box textarea { width: 100%; background: #121212; border: 1px solid #444; color: #fff; padding: 10px; border-radius: 5px; font-size: 0.95em; user-select: text; -webkit-user-select: text; }
+    .modal-box textarea { height: 220px; font-family: 'Courier New', monospace; line-height: 1.5; resize: vertical; }
+
+    button, a.web-link { background: #2b579a; color: white; border: none; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 0.82em; white-space: nowrap; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; gap: 4px; }
+    button:hover, a.web-link:hover { background: #3a6fc4; }
+    button.secondary { background: #333; }
+    button.secondary:hover { background: #444; }
+    button.active-btn { background: #2e7d32; }
+    button.web-btn, a.web-link { background: #00695c; }
+    button.web-btn:hover, a.web-link:hover { background: #00897b; }
+    button.icon-btn { background: #3a3a3a; padding: 5px 8px; font-size: 0.82em; }
+    button.danger { background: #a83232; padding: 5px 8px; font-size: 0.82em; }
+    button.learn-active { background: #d9534f; animation: pulse 1s infinite; }
+
+    .btn-group { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+    .row-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+    .row-btns > button, .row-btns > a.web-link { flex: 1; }
+    #midi-status { font-size: 0.8em; padding: 6px 8px; background: #2a2a2a; border-radius: 4px; margin-bottom: 8px; color: #4caf50; }
+
+    .library-filter-box { background: #1b2838; padding: 8px; border-radius: 6px; border: 1px solid #3569a8; margin-bottom: 8px; }
+    .library-filter-box input { width: 100%; background: #141414; border: 1px solid #444; color: #fff; padding: 7px 9px; border-radius: 4px; font-size: 0.85em; margin-bottom: 6px; user-select: text; -webkit-user-select: text; }
+    .filter-pills { display: flex; gap: 4px; flex-wrap: wrap; }
+    .filter-pill { flex: 1; min-width: 52px; background: #333; color: #ddd; border: 1px solid #444; padding: 5px 6px; border-radius: 5px; font-size: 0.74em; font-weight: 600; cursor: pointer; text-align: center; }
+    .filter-pill.active { background: #2b579a; color: #fff; border-color: #5c92e6; }
+
+    #song-list { flex: 1; overflow-y: auto; list-style: none; padding: 0; margin: 0; }
+    #song-list li { padding: 8px; background: #2a2a2a; margin-bottom: 6px; border-radius: 6px; cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 5px; border: 1px solid transparent; }
+    #song-list li:hover { background: #323232; }
+    #song-list li.active { background: #2b579a; border-color: #5c92e6; }
+    .song-title { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.85em; }
+    .type-badge { font-size: 0.65em; padding: 2px 5px; border-radius: 3px; font-weight: bold; text-transform: uppercase; }
+    .type-pdf { background: #b71c1c; color: #fff; }
+    .type-img { background: #1565c0; color: #fff; }
+    .type-chord { background: #ef6c00; color: #fff; }
+    .type-txt { background: #5e35b1; color: #fff; }
+    .item-controls { display: flex; gap: 3px; }
+    .empty-state { text-align: center; color: #888; max-width: 440px; padding: 24px; line-height: 1.6; }
+
+    @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+    .collapse-header { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; }
+    .collapse-toggle-btn { background: #333; color: #ffd54f; border: 1px solid #4a4a4a; border-radius: 4px; padding: 2px 7px; font-size: 0.72em; min-height: 24px !important; line-height: 1.2; }
+    .collapse-body { display: flex; flex-direction: column; }
+    .collapse-body.collapsed { display: none !important; }
+
+    #exit-stage-btn {
+      display: none;
+      position: fixed;
+      top: calc(8px + env(safe-area-inset-top));
+      right: calc(8px + env(safe-area-inset-right));
+      z-index: 90;
+      background: rgba(25, 25, 25, 0.78);
+      color: #ffd54f;
+      border: 1px solid rgba(255, 213, 79, 0.45);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      padding: 6px 10px;
+      border-radius: 20px;
+      font-size: 0.78em;
+      min-height: 32px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.55);
+    }
+    body.stage-mode #topbar, body.stage-mode #notes-badge, body.stage-mode #notes-panel { display: none !important; }
+    body.stage-mode #exit-stage-btn { display: inline-flex; }
+
+    .chord-sheet-view.fit-screen-active { max-width: 100%; width: 100%; min-height: auto; overflow-x: hidden; }
+    .chord-sheet-view.fit-screen-active.two-cols #chord-body { column-count: 2; column-gap: 18px; }
+    .chord-sheet-view.fit-screen-active.two-cols .lyric-line,
+    .chord-sheet-view.fit-screen-active.two-cols .chord-line-above { break-inside: avoid; }
+
+    #content-wrapper.dual-page-mode { flex-direction: row; align-items: center; justify-content: center; gap: 10px; flex-wrap: nowrap; overflow: hidden; }
+    #content-wrapper.dual-page-mode canvas,
+    #content-wrapper.dual-page-mode img.sheet-img { max-width: calc(50% - 8px); max-height: 100%; width: auto; height: auto; object-fit: contain; }
+
+    .fav-item { display: flex; align-items: center; gap: 10px; padding: 9px 10px; background: #141414; border: 1px solid #333; border-radius: 7px; cursor: pointer; }
+    .fav-item input[type="checkbox"] { width: 18px; height: 18px; accent-color: #b86b00; }
+  
+    /* Canvas lớp vẽ Sheet Note đè lên PDF/Ảnh */
+    .sheet-stage-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
+    .sheet-note-overlay {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      pointer-events: none; touch-action: none; z-index: 5;
+    }
+    .sheet-note-overlay.drawing-active { pointer-events: auto; cursor: crosshair; }
+
+    /* Thanh công cụ Sheet Note */
+    #sheet-note-toolbar {
+      display: none; align-items: center; gap: 6px; flex-wrap: wrap;
+      background: #1f242d; border-bottom: 1px solid #3b4659; padding: 6px 12px;
+    }
+    #sheet-note-toolbar.open { display: flex; }
+    .pen-swatch {
+      width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff;
+      cursor: pointer; padding: 0; min-height: 22px !important;
+    }
+    .pen-swatch.active { transform: scale(1.18); box-shadow: 0 0 0 2px #ffd54f; }
+  </style>
+</head>
+<body>
+
+<div id="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
+<div id="toast-container" aria-live="polite"></div>
+
+<aside id="sidebar">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
+    <h2 style="margin: 0; font-size: 1.05em;">🎹 Genos2 Notenpult Pro</h2>
+    <button type="button" class="secondary" style="padding:4px 10px; min-height:32px;" onclick="toggleSidebar(false)">✕ Đóng</button>
+  </div>
+
+  <div id="storage-fallback-banner"></div>
+
+  <div id="midi-status" style="display:flex; flex-direction:column; gap:4px;">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:6px; width:100%;">
+      <span id="midi-status-text" style="flex:1; min-width:0; line-height:1.35;">Sẵn sàng kết nối MIDI</span>
+      <button type="button" class="web-btn" id="midi-reconnect-btn" style="padding:4px 8px; min-height:30px; font-size:0.78em; flex-shrink:0;" onclick="initMIDI(true)">🔌 Kết nối</button>
+    </div>
+  </div>
+
+  <div class="web-search-box" id="supabase-sync-box" style="border-color:#2e7d32; margin-bottom:6px; padding:6px 8px;">
+    <div class="collapse-header" onclick="toggleSectionCollapse('sb-body', 'sb-collapse-btn')">
+      <span style="font-size:0.78em; color:#a5d6a7; font-weight:600;">☁️ Supabase Cloud (PC ↔ iPad)</span>
+      <div style="display:flex; align-items:center; gap:5px;">
+        <span id="cloud-status-badge" style="font-size:0.72em; color:#ffb74d;">Chưa cấu hình</span>
+        <button type="button" class="collapse-toggle-btn" id="sb-collapse-btn">Mở</button>
+      </div>
+    </div>
+    <div class="collapse-body collapsed" id="sb-body" style="margin-top:6px;">
+      <input type="text" id="sb-room-id" placeholder="Mã phòng chung (vd: Duy_Hinh)..." style="margin-bottom:5px;">
+      <input type="text" id="sb-url" placeholder="Supabase Project URL..." style="margin-bottom:5px;">
+      <input type="text" id="sb-key" placeholder="Supabase Anon / Publishable Key..." style="margin-bottom:5px;">
+      <div class="row-btns" style="margin-bottom:5px;">
+        <button type="button" class="web-btn" onclick="forcePushLocalToSupabase()">⬆ Đẩy máy này lên Cloud</button>
+        <button type="button" class="secondary" onclick="pullFromSupabase(true, true)">⬇ Tải từ Cloud về</button>
+      </div>
+      <div class="row-btns">
+        <button type="button" class="secondary" onclick="connectAndSyncSupabase(true)">🔄 Lưu cấu hình & Đồng bộ</button>
+        <button type="button" class="secondary" onclick="syncAllMissingFilesToCloud()">☁️ Đẩy file PDF/JPG thiếu</button>
+      </div>
+      <div id="cloud-last-sync-info" style="font-size:0.72em; color:#9e9e9e; margin-top:5px; line-height:1.35;"></div>
+    </div>
+  </div>
+
+  <div class="web-search-box" style="margin-bottom:6px; padding:6px 8px;">
+    <div class="collapse-header" onclick="toggleSectionCollapse('web-chord-body', 'web-chord-btn')">
+      <span style="font-size:0.78em; color:#ccc; font-weight:600;">🌐 Tra cứu Hợp Âm Web</span>
+      <button type="button" class="collapse-toggle-btn" id="web-chord-btn">Mở</button>
+    </div>
+    <div class="collapse-body collapsed" id="web-chord-body" style="margin-top:6px;">
+      <input type="text" id="web-search-query" placeholder="Nhập tên bài hát (vd: Diễm xưa)..." onkeydown="if(event.key==='Enter') openWebInViewer('hav')">
+      <div class="row-btns">
+        <button type="button" class="web-btn" onclick="openWebInViewer('hav')">🔍 Hợp Âm Việt</button>
+        <button type="button" class="web-btn" onclick="openWebInViewer('hac')">🔍 Hợp Âm Chuẩn</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="setlist-group-row">
+    <select id="setlist-group-select" onchange="onSetlistGroupChange(this.value)"></select>
+    <button type="button" class="web-btn" onclick="createNewSetlistGroup()" title="Tạo Nhóm Setlist mới">+ Nhóm</button>
+    <button type="button" class="secondary" onclick="renameActiveOrSelectedSetlistGroup()" title="Đổi tên Nhóm">✎ Tên nhóm</button>
+    <button type="button" class="secondary" onclick="openSetlistGroupManagerModal()" title="Chuyển Setlist sang nhóm khác">⇄</button>
+  </div>
+
+  <div class="setlist-bar compact-setlist-row">
+    <select id="setlist-select" onchange="switchSetlist(this.value)"></select>
+    <button type="button" class="web-btn" style="background:#b86b00;" onclick="openSingerFavoritPickerModal()" title="Lựa bài có sẵn vào Favorit">⭐</button>
+    <button type="button" class="web-btn" onclick="openShareSetlistsModal()" title="Chia sẻ Setlist">📤</button>
+    <button type="button" class="secondary" onclick="createNewSetlist()" title="Tạo Setlist mới">+</button>
+    <button type="button" class="secondary" onclick="renameCurrentSetlist()" title="Đổi tên Setlist">✎</button>
+    <button type="button" class="danger" onclick="deleteCurrentSetlist()" title="Xóa Setlist">🗑</button>
+  </div>
+
+  <div class="btn-group">
+    <div class="setlist-bar" style="margin-bottom:2px;">
+      <select id="upload-group-mode" onchange="onUploadGroupModeChange()">
+        <option value="current">📂 Vào Setlist hiện tại</option>
+        <option value="songbook_new">📚 Tạo Song Book (Setlist) mới</option>
+        <option value="rhythm_group">🥁 Gắn / Nhóm theo Điệu</option>
+      </select>
+      <input type="text" id="upload-group-name" placeholder="Tên Song Book hoặc Điệu..." style="flex:1; background:#141414; border:1px solid #444; color:#fff; padding:6px 8px; border-radius:6px; font-size:0.82em; display:none; user-select:text; -webkit-user-select:text;">
+    </div>
+
+    <div class="row-btns">
+      <input type="file" id="file-input" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain,.pdf,.jpg,.jpeg,.png,.txt" multiple style="display:none;">
+      <input type="file" id="folder-input" accept="application/pdf,image/jpeg,image/png,image/webp,text/plain,.pdf,.jpg,.jpeg,.png,.txt" webkitdirectory directory multiple style="display:none;">
+      <input type="file" id="txt-split-file-input" accept="text/plain,.txt" style="display:none;">
+      <button type="button" onclick="document.getElementById('file-input').click()">📄 + Tải File</button>
+      <button type="button" class="secondary" onclick="document.getElementById('folder-input').click()">📁 + Thư mục</button>
+    </div>
+
+    <div class="row-btns">
+      <button type="button" class="web-btn" onclick="openChordModal()">🎸 + Hợp Âm</button>
+      <button type="button" class="secondary" onclick="openTxtSplitModal()">✂️ Tách TXT nhiều bài</button>
+    </div>
+
+    <div class="web-search-box" style="margin-bottom:0; padding:6px 8px;">
+      <div class="collapse-header" onclick="toggleSectionCollapse('midi-backup-body', 'midi-backup-btn')">
+        <span style="font-size:0.76em; color:#bbb; font-weight:600;">🎛️ MIDI-Learn & Pedal</span>
+        <button type="button" class="collapse-toggle-btn" id="midi-backup-btn">Mở</button>
+      </div>
+      <div class="collapse-body collapsed" id="midi-backup-body" style="margin-top:6px; gap:5px;">
+        <div class="row-btns">
+          <button type="button" id="learn-song-btn" class="secondary" onclick="toggleLearn('song')">🎛️ Learn: Bài đang mở</button>
+          <button type="button" class="danger" onclick="clearActiveSongMidi()">🗑 Xóa MIDI bài</button>
+        </div>
+        <div class="row-btns">
+          <button type="button" id="learn-prev-btn" class="secondary" onclick="toggleLearn('prev')">⬅️ Learn: Trang trước</button>
+          <button type="button" id="learn-next-btn" class="secondary" onclick="toggleLearn('next')">➡️ Learn: Trang sau</button>
+        </div>
+        <div class="row-btns">
+          <button type="button" class="danger" onclick="clearPedalMidi('prev')">🗑 Trước (<span id="pedal-prev-tag">Trống</span>)</button>
+          <button type="button" class="danger" onclick="clearPedalMidi('next')">🗑 Sau (<span id="pedal-next-tag">Trống</span>)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="library-filter-box" id="library-filter-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; gap:6px;">
+      <span style="font-size:0.82em; color:#ffd54f; font-weight:700;">📕 Tìm PDF & Sheet (<span id="filtered-song-count">0</span>)</span>
+      <div style="display:flex; gap:4px;">
+        <button type="button" class="web-btn" style="padding:2px 7px; font-size:0.72em; min-height:24px;" onclick="focusAndFilterPdf()">📕 Lọc PDF</button>
+        <button type="button" class="icon-btn" style="padding:2px 6px; font-size:0.72em; min-height:24px;" onclick="clearSongFilter()">Xóa lọc</button>
+      </div>
+    </div>
+    <div class="filter-pills" id="search-scope-pills" style="margin-bottom:6px;">
+      <button type="button" class="filter-pill active" data-scope="current" onclick="setSearchScope('current')">📂 Setlist này</button>
+      <button type="button" class="filter-pill" data-scope="group" onclick="setSearchScope('group')">🗂 Nhóm này</button>
+      <button type="button" class="filter-pill" data-scope="all" onclick="setSearchScope('all')">🌐 Tất cả</button>
+    </div>
+    <input type="text" id="song-search-input" placeholder="Gõ tên bài, Điệu, Bank, Tông..." oninput="renderSongList()" onkeydown="if(event.key==='Enter'){ event.preventDefault(); openFirstVisibleSong(); }">
+    <div class="filter-pills" id="type-filter-pills">
+      <button type="button" class="filter-pill active" data-filter="all" onclick="setTypeFilter('all')">Tất cả</button>
+      <button type="button" class="filter-pill" data-filter="pdf" onclick="setTypeFilter('pdf')">📕 PDF</button>
+      <button type="button" class="filter-pill" data-filter="image" onclick="setTypeFilter('image')">🖼 JPG</button>
+      <button type="button" class="filter-pill" data-filter="chord_txt" onclick="setTypeFilter('chord_txt')">🎸 Hợp âm/TXT</button>
+    </div>
+    <div class="row-btns" style="margin-top:6px;">
+      <button type="button" class="secondary" onclick="exportBackup()">💾 Export</button>
+      <input type="file" id="import-input" accept=".json" style="display:none;">
+      <button type="button" class="secondary" onclick="document.getElementById('import-input').click()">📂 Import</button>
+    </div>
+    <div class="row-btns" style="margin-top:6px;">
+      <button type="button" class="icon-btn" id="toggle-bulk-btn" onclick="toggleBulkSelectMode()">☑ Chọn nhiều</button>
+      <button type="button" class="icon-btn" id="select-filtered-btn" style="display:none;" onclick="selectAllVisibleSongs()">Chọn đang lọc</button>
+      <button type="button" class="web-btn" id="bulk-move-btn" style="display:none;" onclick="bulkMoveSelectedSongs()">⇄ Chuyển (<span id="bulk-count">0</span>)</button>
+      <button type="button" class="danger" id="bulk-delete-btn" style="display:none;" onclick="bulkDeleteSelectedSongs()">🗑 Xóa (<span id="bulk-del-count">0</span>)</button>
+    </div>
+  </div>
+
+  <ul id="song-list"></ul>
+</aside>
+
+<button type="button" id="exit-stage-btn" onclick="toggleFullscreen()">⚙ Thanh công cụ</button>
+
+<main id="main">
+  <div id="topbar">
+    <div class="topbar-group">
+      <button type="button" class="secondary" onclick="toggleSidebar()">☰ Danh sách</button>
+      <button type="button" id="notes-toggle-btn" class="secondary" onclick="toggleNotesPanel()">📝 Ghi chú Genos2</button>
+      <button type="button" id="sheet-note-toggle-btn" class="secondary" onclick="toggleSheetNoteToolbar()">✏️ Sheet Note</button>
+      <button type="button" class="web-btn" onclick="openPdfTextConverterModal()">🔄 PDF ↔ Text</button>
+      <button type="button" class="web-btn" style="background:#b86b00;" onclick="openQuickFavPicker()">⭐ Favorit</button>
+      <button type="button" class="web-btn" id="topbar-sync-btn" onclick="syncNowSmart()" title="Đồng bộ nhanh PC ↔ iPad">☁️ Sync</button>
+    </div>
+
+    <div id="tempo-box">
+      <div id="beat-led"></div>
+      <button type="button" class="icon-btn" onclick="changeBpm(-2)">-</button>
+      <span id="bpm-display">120 BPM</span>
+      <button type="button" class="icon-btn" onclick="changeBpm(2)">+</button>
+      <button type="button" id="metro-btn" class="icon-btn" onclick="toggleMetronome()">▶</button>
+    </div>
+
+    <div class="topbar-group" id="page-controls" style="display:none;">
+      <button type="button" class="icon-btn" onclick="changePage(-1)">◀ Trước</button>
+      <span id="page-indicator" style="font-size:0.85em; font-weight:bold; min-width:65px; text-align:center;">1 / 1</span>
+      <button type="button" class="icon-btn" onclick="changePage(1)">Sau ▶</button>
+    </div>
+
+    <div class="topbar-group">
+      <button type="button" class="icon-btn" onclick="adjustZoom(-0.15)">➖</button>
+      <button type="button" class="icon-btn" id="fit-screen-btn" onclick="toggleFitWholeSong()">📐 Vừa MH</button>
+      <button type="button" class="icon-btn" id="dual-page-btn" onclick="toggleDualPageView()">📖 2 Trang</button>
+      <button type="button" class="icon-btn" onclick="adjustZoom(0.15)">➕</button>
+      <button type="button" class="secondary" id="stage-mode-btn" onclick="toggleFullscreen()">⛶</button>
+    </div>
+  </div>
+
+  <div id="notes-badge" onclick="toggleNotesPanel()">
+    <span id="notes-badge-text"></span>
+    <span style="font-size:0.75em; opacity:0.8;">(Bấm để sửa)</span>
+  </div>
+
+  <div id="notes-panel">
+    <div class="notes-grid">
+      <input type="text" id="note-style" list="genos-rhythm-datalist" placeholder="Điệu / Style..." oninput="saveSongNotes()">
+      <datalist id="genos-rhythm-datalist">
+        <option value="Bolero"><option value="RumBa"><option value="Slow Rock"><option value="Slow Surf">
+        <option value="Boston"><option value="Ballad"><option value="Pop Ballad"><option value="ChaChaCha">
+        <option value="Disco"><option value="Techno / Dance"><option value="Tango"><option value="Waltz / Valse">
+        <option value="Bossa Nova"><option value="Swing / Jazz"><option value="Fox / Twist"><option value="Dân Ca / Quê Hương">
+      </datalist>
+      <input type="text" id="note-bank" placeholder="Song Book / Bank" oninput="saveSongNotes()">
+      <input type="text" id="note-reg" placeholder="Reg. Nr (vd: 1 - 4)" oninput="saveSongNotes()">
+      <input type="number" id="note-tempo" placeholder="Tempo (BPM)" oninput="saveSongNotes(true)">
+    </div>
+    <div class="setlist-bar" style="margin-bottom:0; flex-wrap:wrap;">
+      <select id="move-songbook-select"><option value="">-- Chuyển sang Song Book khác --</option></select>
+      <button type="button" class="secondary" onclick="moveActiveSongToSelectedBook()">⇄ Chuyển Song Book</button>
+      <input type="text" id="quick-rhythm-input" placeholder="Điệu nhanh..." style="flex:1; min-width:130px; background:#151515; border:1px solid #444; color:#fff; padding:6px 8px; border-radius:4px; font-size:0.85em;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); applyQuickRhythmToActiveSong(); }">
+      <button type="button" class="web-btn" onclick="applyQuickRhythmToActiveSong()">🥁 Lưu Điệu</button>
+      <button type="button" class="web-btn" style="background:#b86b00;" onclick="quickAddActiveSongToFavorit()">⭐ Bỏ vào Favorit</button>
+      <button type="button" class="secondary" style="background:#b71c1c;" onclick="openActiveSongOnYouTube()">▶ YouTube</button>
+    </div>
+    <textarea id="song-memo" placeholder="Ghi chú Intro, Ending, Chuyển tông..." oninput="saveSongNotes()"></textarea>
+  </div>
+
+  <!-- THANH CÔNG CỤ VẼ SHEET NOTE -->
+  <div id="sheet-note-toolbar">
+    <span style="font-size:0.8em; color:#ffd54f; font-weight:700;">✏️ Sheet Note:</span>
+    <button type="button" id="sn-draw-btn" class="secondary" onclick="toggleSheetDrawMode()">🖊 Bật bút vẽ</button>
+    <button type="button" id="sn-tool-pen" class="active-btn" onclick="setSheetNoteTool('pen')">Bút mực</button>
+    <button type="button" id="sn-tool-hi" class="secondary" onclick="setSheetNoteTool('highlighter')">Tô sáng</button>
+    <button type="button" id="sn-tool-eraser" class="secondary" onclick="setSheetNoteTool('eraser')">Tẩy</button>
+    <button type="button" class="pen-swatch active" style="background:#ff1744;" onclick="setSheetNoteColor('#ff1744', this)" title="Đỏ"></button>
+    <button type="button" class="pen-swatch" style="background:#2979ff;" onclick="setSheetNoteColor('#2979ff', this)" title="Xanh dương"></button>
+    <button type="button" class="pen-swatch" style="background:#00e676;" onclick="setSheetNoteColor('#00e676', this)" title="Xanh lá"></button>
+    <button type="button" class="pen-swatch" style="background:#ffea00;" onclick="setSheetNoteColor('#ffea00', this)" title="Vàng"></button>
+    <select id="sn-line-width" style="max-width:95px; padding:4px 6px; font-size:0.78em;">
+      <option value="2">Nét mảnh</option>
+      <option value="4" selected>Nét vừa</option>
+      <option value="12">Nét to</option>
+    </select>
+    <button type="button" class="secondary" onclick="undoSheetNoteStroke()">↩ Hoàn tác</button>
+    <button type="button" class="danger" onclick="clearCurrentPageSheetNote()">🗑 Xóa trang này</button>
+    <button type="button" class="web-btn" onclick="saveCurrentSheetNote(true)">💾 Lưu Note</button>
+  </div>
+
+  <!-- MODAL CHUYỂN ĐỔI SHEET PDF <-> HỢP ÂM TEXT -->
+  <div id="pdf-text-conv-modal" class="modal-backdrop" onclick="if(event.target===this) closePdfTextConverterModal()">
+    <div class="modal-box" style="max-width:780px;">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0; color:#ffd54f;">🔄 Chuyển đổi Sheet PDF / Ảnh ↔ Hợp Âm Text</h3>
+        <button type="button" class="danger" onclick="closePdfTextConverterModal()">✕</button>
+      </div>
+
+      <div class="row-btns">
+        <button type="button" id="conv-tab-pdf2txt" class="active-btn" onclick="switchConvTab('pdf2txt')">📕 PDF → Hợp Âm Text</button>
+        <button type="button" id="conv-tab-txt2pdf" class="secondary" onclick="switchConvTab('txt2pdf')">🎸 Hợp Âm Text → Sheet PDF</button>
+      </div>
+
+      <!-- TAB 1: PDF -> TEXT -->
+      <div id="conv-panel-pdf2txt" style="display:flex; flex-direction:column; gap:8px;">
+        <div class="row-btns">
+          <button type="button" class="web-btn" onclick="extractTextFromActivePdf()">📄 Lấy từ bài PDF đang mở</button>
+          <input type="file" id="conv-pdf-file-input" accept="application/pdf,.pdf" style="display:none;" onchange="extractTextFromUploadedPdf(this)">
+          <button type="button" class="secondary" onclick="document.getElementById('conv-pdf-file-input').click()">📂 Chọn file PDF khác</button>
+        </div>
+        <input type="text" id="conv-out-title" placeholder="Tên bài hát sau khi chuyển...">
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="conv-out-key" placeholder="Tông (vd: Am, C, Dm)">
+          <input type="text" id="conv-out-rhythm" placeholder="Điệu (vd: Bolero, Slow Rock)">
+        </div>
+        <textarea id="conv-extracted-text" placeholder="Nội dung lời & hợp âm trích xuất từ PDF sẽ hiện ở đây (có thể chỉnh sửa trước khi lưu)..."></textarea>
+        <div class="row-btns">
+          <button type="button" class="secondary" onclick="autoWrapChordsInConverter()">✨ Tự bọc [Hợp Âm]</button>
+          <button type="button" class="web-btn" onclick="saveConvertedTextAsChordSheet()">💾 Lưu thành Sheet Hợp Âm</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: TEXT -> PDF -->
+      <div id="conv-panel-txt2pdf" style="display:none; flex-direction:column; gap:8px;">
+        <div class="row-btns">
+          <button type="button" class="web-btn" onclick="loadActiveChordIntoPdfConv()">🎸 Lấy từ bài Hợp Âm đang mở</button>
+        </div>
+        <input type="text" id="conv-pdf-title" placeholder="Tiêu đề in trên đầu trang PDF...">
+        <div style="display:flex; gap:8px;">
+          <input type="text" id="conv-pdf-meta" placeholder="Thông tin phụ (Tông, Điệu, Tempo...)">
+          <select id="conv-pdf-fontsize" style="max-width:130px;">
+            <option value="11">Cỡ chữ 11pt</option>
+            <option value="13" selected>Cỡ chữ 13pt</option>
+            <option value="15">Cỡ chữ 15pt</option>
+          </select>
+        </div>
+        <textarea id="conv-source-chord-text" placeholder="Nhập hoặc dán lời + hợp âm muốn xuất ra PDF..."></textarea>
+        <div class="row-btns">
+          <button type="button" class="secondary" onclick="exportChordTextToPdf(false)">⬇ Tải file PDF về máy</button>
+          <button type="button" class="web-btn" onclick="exportChordTextToPdf(true)">💾 Lưu thành Sheet PDF vào Setlist</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="viewer">
+    <div id="content-wrapper">
+      <div class="empty-state">
+        <h3 style="color:#fff; margin-top:0;">Genos2 Pro-Notenpult</h3>
+        <p>Tải file PDF / JPG / TXT, thêm Hợp âm, hoặc chọn bài từ danh sách bên trái.</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- MODAL QUICK FAVORIT -->
+<div id="favPickerOverlay" class="modal-backdrop" onclick="if(event.target===this) closeQuickFavPicker()">
+  <div class="modal-box" style="max-width:420px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0; color:#ffd54f;">⭐ Chọn danh sách Favorit</h3>
+      <button type="button" class="danger" onclick="closeQuickFavPicker()">✕</button>
+    </div>
+    <div id="favActiveSongTitle" style="font-size:0.82em; color:#aaa;"></div>
+    <div id="favChecklist" style="max-height:240px; overflow-y:auto; display:flex; flex-direction:column; gap:6px;"></div>
+    <div style="display:flex; gap:6px;">
+      <input type="text" id="newFavNameInput" placeholder="Tên danh sách Favorit mới..." onkeydown="if(event.key==='Enter'){ event.preventDefault(); createAndAddQuickFav(); }">
+      <button type="button" class="web-btn" onclick="createAndAddQuickFav()">+ Tạo</button>
+    </div>
+    <button type="button" class="web-btn" onclick="closeQuickFavPicker()">✓ Xong</button>
+  </div>
+</div>
+
+<!-- MODAL SINGER FAVORIT PICKER -->
+<div id="singer-favorit-modal" class="modal-backdrop" onclick="if(event.target===this) closeSingerFavoritPickerModal()">
+  <div class="modal-box" style="max-width:740px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0; color:#ffd54f;">⭐ Quản lý Favorit cho người hát</h3>
+      <button type="button" class="danger" onclick="closeSingerFavoritPickerModal()">✕</button>
+    </div>
+    <div class="row-btns">
+      <button type="button" id="fav-mode-add-btn" class="active-btn" onclick="setSingerFavoritModalMode('add')">➕ Thêm bài vào Favorit</button>
+      <button type="button" id="fav-mode-remove-btn" class="danger" onclick="setSingerFavoritModalMode('remove')">🗑 Lấy bài ra khỏi Favorit</button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <select id="fav-target-setlist-select" style="flex:1; min-width:200px;" onchange="onFavTargetSetlistChanged()"></select>
+      <input type="text" id="fav-new-singer-name" placeholder="Tên người hát / Setlist mới..." style="flex:1; min-width:180px;">
+      <button type="button" class="web-btn" style="background:#b86b00;" onclick="createNewSingerFavoritSetlist()">+ Tạo mới</button>
+    </div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+      <input type="text" id="fav-search-input" placeholder="Tìm tên bài, điệu, tông..." oninput="renderSingerFavoritPickerList()" style="flex:2; min-width:180px;">
+      <select id="fav-source-filter" onchange="renderSingerFavoritPickerList()" style="flex:1; min-width:150px;"></select>
+    </div>
+    <div id="fav-songs-checklist" style="max-height:280px; overflow-y:auto; background:#141414; border:1px solid #333; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:5px;"></div>
+    <div id="fav-picker-status" style="font-size:0.82em; color:#81c784; min-height:18px;"></div>
+    <div id="fav-add-action-bar" class="row-btns">
+      <button type="button" class="secondary" onclick="closeSingerFavoritPickerModal()">Đóng</button>
+      <button type="button" class="web-btn" style="background:#b86b00;" onclick="applySelectedSongsToSingerFavorit(false)">⭐ Thêm <span id="fav-selected-count">0</span> bài</button>
+      <button type="button" class="web-btn" onclick="applySelectedSongsToSingerFavorit(true)">🎤 Thêm & Mở ngay</button>
+    </div>
+    <div id="fav-remove-action-bar" class="row-btns" style="display:none;">
+      <button type="button" class="secondary" onclick="closeSingerFavoritPickerModal()">Đóng</button>
+      <button type="button" class="danger" onclick="removeSelectedSongsFromSingerFavorit()">🗑 Lấy <span id="fav-remove-selected-count">0</span> bài ra</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CHORD -->
+<div id="chord-modal" class="modal-backdrop" onclick="if(event.target===this) closeChordModal()">
+  <div class="modal-box">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">🎸 Lưu / Sửa Sheet Hợp Âm</h3>
+      <button type="button" class="danger" onclick="closeChordModal()">✕</button>
+    </div>
+    <input type="text" id="chord-title-input" placeholder="Tên bài hát - Tác giả/Ca sĩ">
+    <div style="display:flex; gap:8px;">
+      <input type="text" id="chord-key-input" placeholder="Tông gốc (vd: Am, C, Dm)">
+      <input type="text" id="chord-rhythm-input" placeholder="Điệu (vd: Slow Rock, Bolero)">
+    </div>
+    <textarea id="chord-content-input" placeholder="[Am] Lời bài hát... hoặc dòng hợp âm phía trên lời"></textarea>
+    <div class="row-btns">
+      <button type="button" class="secondary" onclick="closeChordModal()">Hủy</button>
+      <button type="button" class="web-btn" onclick="saveChordSheet()">💾 Lưu</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL SPLIT TXT -->
+<div id="txt-split-modal" class="modal-backdrop" onclick="if(event.target===this) closeTxtSplitModal()">
+  <div class="modal-box" style="max-width:780px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">✂️ Tách file TXT nhiều bài hát</h3>
+      <button type="button" class="danger" onclick="closeTxtSplitModal()">✕</button>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+      <button type="button" class="web-btn" onclick="document.getElementById('txt-split-file-input').click()">📂 Chọn file .TXT</button>
+      <select id="txt-split-mode" style="flex:1;" onchange="previewTxtSplit()">
+        <option value="auto">Tự động nhận diện</option>
+        <option value="delimiter">Theo dấu phân cách (===, ---, ***, ###)</option>
+        <option value="numbered">Theo đánh số (1., Bài 1:)</option>
+        <option value="blank2">Theo dòng trống kép</option>
+      </select>
+      <span id="txt-split-count-badge" style="color:#ffd54f; font-weight:bold; font-size:0.85em;">0 bài</span>
+    </div>
+    <textarea id="txt-split-raw" style="height:150px;" placeholder="Dán nội dung TXT nhiều bài..." oninput="previewTxtSplit()"></textarea>
+    <div id="txt-split-preview" style="max-height:160px; overflow-y:auto; background:#141414; border:1px solid #333; border-radius:6px; padding:8px; font-size:0.84em;"></div>
+    <div class="row-btns">
+      <button type="button" class="secondary" onclick="closeTxtSplitModal()">Hủy</button>
+      <button type="button" class="web-btn" onclick="importSplitSongsToSetlist()">💾 Lưu tất cả bài tách</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL GROUP MANAGER -->
+<div id="setlist-group-manager-modal" class="modal-backdrop" onclick="if(event.target===this) closeSetlistGroupManagerModal()">
+  <div class="modal-box" style="max-width:580px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">⇄ Chuyển & Quản lý Nhóm Setlist</h3>
+      <button type="button" class="danger" onclick="closeSetlistGroupManagerModal()">✕</button>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <select id="gm-target-group-select" style="flex:1; min-width:200px;"></select>
+      <button type="button" class="web-btn" onclick="gmApplyMoveSetlistsToGroup()">✔ Chuyển sang nhóm này</button>
+    </div>
+    <div style="display:flex; gap:6px;">
+      <input type="text" id="gm-new-group-input" placeholder="Tên nhóm mới...">
+      <button type="button" class="secondary" onclick="gmCreateAndSelectNewGroup()">+ Tạo nhóm</button>
+    </div>
+    <div id="gm-setlist-checklist" style="max-height:200px; overflow-y:auto; background:#141414; border:1px solid #333; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:5px;"></div>
+    <div id="gm-status" style="font-size:0.82em; color:#81c784; min-height:16px;"></div>
+    <div id="gm-groups-manage-list" style="max-height:140px; overflow-y:auto; display:flex; flex-direction:column; gap:5px;"></div>
+  </div>
+</div>
+
+<!-- MODAL SHARE SETLISTS -->
+<div id="share-setlists-modal" class="modal-backdrop" onclick="if(event.target===this) closeShareSetlistsModal()">
+  <div class="modal-box" style="max-width:540px;">
+    <div style="display:flex; justify-content:space-between; align-items:center;">
+      <h3 style="margin:0;">📤 Chia sẻ Setlist lên phòng</h3>
+      <button type="button" class="danger" onclick="closeShareSetlistsModal()">✕</button>
+    </div>
+    <input type="text" id="share-target-room-input" value="DuyHinh_Share2" placeholder="Mã phòng chia sẻ...">
+    <div id="share-setlists-checklist" style="max-height:220px; overflow-y:auto; background:#141414; border:1px solid #333; border-radius:6px; padding:8px; display:flex; flex-direction:column; gap:5px;"></div>
+    <div id="share-setlists-status" style="font-size:0.82em; color:#90caf9; min-height:16px;"></div>
+    <div class="row-btns">
+      <button type="button" class="secondary" onclick="closeShareSetlistsModal()">Đóng</button>
+      <button type="button" class="web-btn" onclick="pushSelectedSetlistsToShareRoom()">☁️ Đẩy Setlist đã chọn</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  if (typeof pdfjsLib !== 'undefined') {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  }
+
+  const DEFAULT_SUPABASE_CONFIG = {
+    roomId: 'Duy_Hinh',
+    url: 'https://wubysnlinejvgpysbzif.supabase.co',
+    key: 'sb_publishable_0OPJyZ1FNsUTGtHErZdHhQ_O-9MpXoh'
+  };
+
+  // ================= LỚP LƯU TRỮ AN TOÀN CHO IPAD SAFARI / PWA =================
+  const DB_NAME = 'Genos2NotenpultDB';
+  const DB_VERSION = 1;
+  const LS_PREFIX = 'genos2_fallback_';
+
+  const StorageEngine = {
+    idb: null,
+    idbAvailable: false,
+    lsAvailable: false,
+    memoryStore: {
+      state: new Map(),
+      files: new Map()
+    },
+    activeMode: 'indexeddb',
+
+    showToast(message, level = 'info') {
+      const container = document.getElementById('toast-container');
+      if (!container) return;
+      const el = document.createElement('div');
+      el.className = `toast-item ${level}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 260);
+      }, 3400);
+    },
+
+    updateFallbackBanner() {
+      const banner = document.getElementById('storage-fallback-banner');
+      if (!banner) return;
+      if (this.activeMode === 'indexeddb') {
+        banner.classList.remove('visible');
+        banner.textContent = '';
+        return;
+      }
+      banner.classList.add('visible');
+      if (this.activeMode === 'localstorage') {
+        banner.textContent = '⚠️ iPad/Trình duyệt đang dùng localStorage dự phòng: Hãy giữ Supabase Cloud bật để đồng bộ tự động.';
+      } else {
+        banner.textContent = '⚠️ Trình duyệt chặn bộ nhớ cục bộ (Private Mode): Dữ liệu đang đồng bộ trực tiếp qua Supabase Cloud.';
+      }
+    },
+
+    probeLocalStorage() {
+      try {
+        if (!window.localStorage) return false;
+        const probeKey = LS_PREFIX + '__probe__';
+        window.localStorage.setItem(probeKey, '1');
+        window.localStorage.removeItem(probeKey);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    },
+
+    openIndexedDB() {
+      return new Promise((resolve) => {
+        if (!window.indexedDB) {
+          resolve(null);
+          return;
+        }
+        let settled = false;
+        const done = (dbInstance) => {
+          if (!settled) {
+            settled = true;
+            resolve(dbInstance);
+          }
+        };
+        const guardTimer = setTimeout(() => done(null), 2000);
+        try {
+          const req = window.indexedDB.open(DB_NAME, DB_VERSION);
+          req.onupgradeneeded = (e) => {
+            const database = e.target.result;
+            if (!database.objectStoreNames.contains('state')) database.createObjectStore('state');
+            if (!database.objectStoreNames.contains('files')) database.createObjectStore('files');
+          };
+          req.onsuccess = (e) => {
+            clearTimeout(guardTimer);
+            done(e.target.result);
+          };
+          req.onerror = () => {
+            clearTimeout(guardTimer);
+            done(null);
+          };
+          req.onblocked = () => {
+            clearTimeout(guardTimer);
+            done(null);
+          };
+        } catch (_) {
+          clearTimeout(guardTimer);
+          done(null);
+        }
+      });
+    },
+
+    async init() {
+      this.lsAvailable = this.probeLocalStorage();
+      this.idb = await this.openIndexedDB();
+      this.idbAvailable = Boolean(this.idb);
+
+      if (this.idbAvailable) {
+        this.activeMode = 'indexeddb';
+      } else if (this.lsAvailable) {
+        this.activeMode = 'localstorage';
+      } else {
+        this.activeMode = 'memory';
+      }
+      this.updateFallbackBanner();
+    },
+
+    _lsKey(storeName, key) {
+      return `${LS_PREFIX}${storeName}__${key}`;
+    },
+
+    _bufferToBase64(buf) {
+      const bytes = buf instanceof ArrayBuffer
+        ? new Uint8Array(buf)
+        : new Uint8Array(buf.buffer || buf);
+      let bin = '';
+      const step = 0x8000;
+      for (let i = 0; i < bytes.length; i += step) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + step, bytes.length)));
+      }
+      return btoa(bin);
+    },
+
+    _base64ToBuffer(b64) {
+      const bin = atob(b64);
+      const out = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+      return out.buffer;
+    },
+
+    async get(storeName, key) {
+      if (this.idbAvailable && this.idb) {
+        try {
+          const val = await new Promise((resolve, reject) => {
+            const tx = this.idb.transaction(storeName, 'readonly');
+            const req = tx.objectStore(storeName).get(key);
+            req.onsuccess = () => resolve(req.result);
+            req.onerror = () => reject(req.error);
+          });
+          if (val !== undefined) return val;
+        } catch (_) {
+          this.idbAvailable = false;
+          this.activeMode = this.lsAvailable ? 'localstorage' : 'memory';
+          this.updateFallbackBanner();
+        }
+      }
+
+      if (this.memoryStore[storeName] && this.memoryStore[storeName].has(key)) {
+        return this.memoryStore[storeName].get(key);
+      }
+
+      if (this.lsAvailable) {
+        try {
+          const raw = window.localStorage.getItem(this._lsKey(storeName, key));
+          if (!raw) return undefined;
+          const parsed = JSON.parse(raw);
+          if (storeName === 'files' && parsed && parsed.base64) {
+            return { data: this._base64ToBuffer(parsed.base64), mimeType: parsed.mimeType || 'application/octet-stream' };
+          }
+          return parsed;
+        } catch (_) {}
+      }
+      return undefined;
+    },
+
+    async put(storeName, key, val) {
+      this.memoryStore[storeName].set(key, val);
+      let saved = false;
+
+      if (this.idbAvailable && this.idb) {
+        try {
+          await new Promise((resolve, reject) => {
+            const tx = this.idb.transaction(storeName, 'readwrite');
+            const req = tx.objectStore(storeName).put(val, key);
+            req.onsuccess = () => resolve();
+            req.onerror = () => reject(req.error);
+          });
+          saved = true;
+        } catch (_) {
+          this.idbAvailable = false;
+          this.activeMode = this.lsAvailable ? 'localstorage' : 'memory';
+          this.updateFallbackBanner();
+        }
+      }
+
+      // Luôn sao lưu thêm state gọn vào localStorage nếu có thể (tránh Safari iPad mất IndexedDB)
+      if (this.lsAvailable && storeName === 'state') {
+        try {
+          window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify(val));
+          saved = true;
+        } catch (_) {}
+      } else if (!saved && this.lsAvailable && storeName === 'files' && val && val.data) {
+        try {
+          const b64 = this._bufferToBase64(val.data);
+          if (b64.length < 3200000) {
+            window.localStorage.setItem(this._lsKey(storeName, key), JSON.stringify({
+              mimeType: val.mimeType || 'application/octet-stream',
+              base64: b64
+            }));
+            saved = true;
+          }
+        } catch (_) {}
+      }
+      return saved;
+    },
+
+    async delete(storeName, key) {
+      this.memoryStore[storeName].delete(key);
+      if (this.idbAvailable && this.idb) {
+        try {
+          await new Promise((resolve, reject) => {
+            const tx = this.idb.transaction(storeName, 'readwrite');
+            const req = tx.objectStore(storeName).delete(key);
+            req.onsuccess = () => resolve();
+            req.onerror = () => reject(req.error);
+          });
+        } catch (_) {}
+      }
+      if (this.lsAvailable) {
+        try { window.localStorage.removeItem(this._lsKey(storeName, key)); } catch (_) {}
+      }
+    }
+  };
+
+  function dbGet(storeName, key) { return StorageEngine.get(storeName, key); }
+  function dbPut(storeName, key, val) { return StorageEngine.put(storeName, key, val); }
+  function dbDelete(storeName, key) { return StorageEngine.delete(storeName, key); }
+
+  // ================= TRẠNG THÁI & ĐỒNG BỘ 2 CHIỀU PC <-> IPAD =================
+  const FAVORIT_GROUP_NAME = '🎤 Bản Favorit Cho Người Hát';
+  const PRESET_SETLIST_GROUPS = [
+    '🎸 Nhóm Đàn Guitar Classic',
+    '🎹 Sách Học Đàn Keyboard',
+    '🎼 Nhạc Bản Để Đàn (Band / Sheet)',
+    FAVORIT_GROUP_NAME
+  ];
+
+  function getDeviceLabel() {
+    const ua = navigator.userAgent || '';
+    if (/iPad|Macintosh/.test(ua) && 'ontouchend' in document) return 'iPad';
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (/Windows/.test(ua)) return 'Windows PC';
+    if (/Mac/.test(ua)) return 'Mac';
+    return 'Browser';
+  }
+
+  let appState = {
+    currentSetlistId: 'default',
+    setlistGroups: [...PRESET_SETLIST_GROUPS],
+    setlists: {
+      'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] }
+    },
+    midiControls: { prev: null, next: null },
+    supabaseConfig: null,
+    lastModifiedAt: 0,
+    lastModifiedBy: getDeviceLabel()
+  };
+
+  let activeSetlistGroupFilter = '__all__';
+  let activeTypeFilter = 'all';
+  let activeSearchScope = 'current';
+  let activeSongId = null;
+  let currentPdfDoc = null;
+  let currentPageNum = 1;
+  let totalPages = 1;
+  let zoomScale = 1.0;
+  let currentTranspose = 0;
+  let editingChordSongId = null;
+  let currentBlobUrl = null;
+  let autoFitWholeSong = true;
+  let dualPageEnabled = false;
+  let bulkSelectMode = false;
+  let selectedSongIds = new Set();
+
+  let bpm = 120;
+  let metroInterval = null;
+  let audioCtx = null;
+  let learnMode = null;
+
+  let sbClient = null;
+  let sbEnabled = false;
+  let sbRoomId = 'Duy_Hinh';
+  let cloudRemoteUpdatedAt = 0;
+  let notesSaveDebounceTimer = null;
+  let isPullingCloud = false;
+
+  function escapeHtml(str) {
+    return String(str || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function normalizeSearchText(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd');
+  }
+
+  function countTotalSongsInState(stateObj) {
+    if (!stateObj || !stateObj.setlists) return 0;
+    return Object.values(stateObj.setlists).reduce((acc, sl) => acc + ((sl && Array.isArray(sl.songs)) ? sl.songs.length : 0), 0);
+  }
+
+  function formatSyncTimestamp(ts) {
+    if (!ts || isNaN(ts)) return 'chưa có';
+    try {
+      const d = new Date(Number(ts));
+      return d.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+        + ' ' + d.toLocaleDateString('vi-VN');
+    } catch (_) {
+      return String(ts);
+    }
+  }
+
+  function updateCloudLastSyncInfo(extraText = '') {
+    const el = document.getElementById('cloud-last-sync-info');
+    if (!el) return;
+    const localCount = countTotalSongsInState(appState);
+    const localTime = formatSyncTimestamp(appState.lastModifiedAt);
+    const cloudTime = formatSyncTimestamp(cloudRemoteUpdatedAt);
+    el.textContent = `Máy này (${getDeviceLabel()}): ${localCount} bài (${localTime}) • Cloud: ${cloudTime}${extraText ? ' • ' + extraText : ''}`;
+  }
+
+  function ensureSetlistGroupsInitialized() {
+    appState.setlistGroups = Array.isArray(appState.setlistGroups) ? appState.setlistGroups : [];
+    PRESET_SETLIST_GROUPS.forEach((g) => {
+      if (!appState.setlistGroups.includes(g)) appState.setlistGroups.push(g);
+    });
+    if (!appState.setlists || typeof appState.setlists !== 'object' || !Object.keys(appState.setlists).length) {
+      appState.setlists = {
+        'default': { id: 'default', name: 'Setlist Mặc Định', group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] }
+      };
+    }
+    if (!appState.setlists[appState.currentSetlistId]) {
+      appState.currentSetlistId = Object.keys(appState.setlists)[0];
+    }
+    Object.values(appState.setlists).forEach((sl) => {
+      sl.songs = Array.isArray(sl.songs) ? sl.songs : [];
+      if (!sl.group || !sl.group.trim()) {
+        const lower = (sl.name || '').toLowerCase();
+        if (lower.includes('guitar') || lower.includes('classic')) sl.group = '🎸 Nhóm Đàn Guitar Classic';
+        else if (lower.includes('keyboard') || lower.includes('style') || lower.includes('học')) sl.group = '🎹 Sách Học Đàn Keyboard';
+        else if (lower.includes('favorit') || lower.includes('hát')) sl.group = FAVORIT_GROUP_NAME;
+        else sl.group = '🎼 Nhạc Bản Để Đàn (Band / Sheet)';
+      }
+      if (!appState.setlistGroups.includes(sl.group)) appState.setlistGroups.push(sl.group);
+    });
+  }
+
+  function getCurrentSetlist() {
+    ensureSetlistGroupsInitialized();
+    return appState.setlists[appState.currentSetlistId];
+  }
+
+  async function saveAppState(options = {}) {
+    const { syncCloud = true, silent = false, touchTimestamp = true } = options;
+    ensureSetlistGroupsInitialized();
+    if (touchTimestamp) {
+      appState.lastModifiedAt = Date.now();
+      appState.lastModifiedBy = getDeviceLabel();
+    }
+    await dbPut('state', 'appState', appState);
+    updateCloudLastSyncInfo();
+    if (syncCloud && sbEnabled) {
+      await pushStateToSupabase(false);
+    } else if (!silent && !sbEnabled && StorageEngine.activeMode === 'memory') {
+      StorageEngine.showToast('Đã lưu trên RAM (chưa bật Cloud).', 'warn');
+    }
+  }
+
+  // ================= UI & NAVIGATION =================
+  function isCompactTabletScreen() { return window.innerWidth <= 1180; }
+
+  function toggleSidebar(forceOpen = null) {
+    const sb = document.getElementById('sidebar');
+    const bd = document.getElementById('sidebar-backdrop');
+    if (!sb) return;
+    const willBeHidden = forceOpen === null ? !sb.classList.contains('hidden') : !forceOpen;
+    sb.classList.toggle('hidden', willBeHidden);
+    if (bd) bd.classList.toggle('visible', !willBeHidden && isCompactTabletScreen());
+    setTimeout(() => { if (currentPdfDoc && activeSongId) renderPdfPage(currentPageNum); }, 260);
+  }
+
+  function toggleSectionCollapse(bodyId, btnId) {
+    const body = document.getElementById(bodyId);
+    const btn = document.getElementById(btnId);
+    if (!body) return;
+    const collapsed = body.classList.toggle('collapsed');
+    if (btn) btn.textContent = collapsed ? 'Mở' : 'Thu gọn';
+  }
+
+  function toggleNotesPanel() {
+    document.getElementById('notes-panel').classList.toggle('open');
+  }
+
+  function toggleFullscreen() {
+    const isStage = document.body.classList.toggle('stage-mode');
+    if (isStage) {
+      toggleSidebar(false);
+      if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else if (document.exitFullscreen && document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setTimeout(() => {
+      if (currentPdfDoc && activeSongId) renderPdfPage(currentPageNum);
+      else fitWholeChordSheetToScreen();
+    }, 120);
+  }
+
+  // ================= NHÓM SETLIST & SETLIST =================
+  function renderSetlistGroupSelect() {
+    ensureSetlistGroupsInitialized();
+    const sel = document.getElementById('setlist-group-select');
+    if (!sel) return;
+    const allLists = Object.values(appState.setlists || {});
+    sel.innerHTML = '';
+
+    const optAll = document.createElement('option');
+    optAll.value = '__all__';
+    optAll.textContent = `🗂 Tất cả Nhóm (${allLists.length} Setlist)`;
+    optAll.selected = activeSetlistGroupFilter === '__all__';
+    sel.appendChild(optAll);
+
+    appState.setlistGroups.forEach((grp) => {
+      const cnt = allLists.filter((s) => s.group === grp).length;
+      const opt = document.createElement('option');
+      opt.value = grp;
+      opt.textContent = `${grp} (${cnt})`;
+      opt.selected = activeSetlistGroupFilter === grp;
+      sel.appendChild(opt);
+    });
+  }
+
+  function getFilteredSetlistsByGroup() {
+    ensureSetlistGroupsInitialized();
+    const allLists = Object.values(appState.setlists || {});
+    if (!activeSetlistGroupFilter || activeSetlistGroupFilter === '__all__') return allLists;
+    return allLists.filter((s) => s.group === activeSetlistGroupFilter);
+  }
+
+  async function onSetlistGroupChange(grpVal) {
+    activeSetlistGroupFilter = grpVal || '__all__';
+    renderSetlistSelect();
+    const visibleLists = getFilteredSetlistsByGroup();
+    if (visibleLists.length > 0 && !visibleLists.some((s) => s.id === appState.currentSetlistId)) {
+      appState.currentSetlistId = visibleLists[0].id;
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
+      renderSetlistSelect();
+    }
+    renderSongList();
+  }
+
+  async function createNewSetlistGroup() {
+    ensureSetlistGroupsInitialized();
+    const name = prompt('Nhập tên Nhóm Setlist mới:', FAVORIT_GROUP_NAME);
+    if (!name || !name.trim()) return;
+    const clean = name.trim();
+    if (!appState.setlistGroups.includes(clean)) appState.setlistGroups.push(clean);
+    activeSetlistGroupFilter = clean;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tạo nhóm "${clean}"`);
+  }
+
+  async function renameActiveOrSelectedSetlistGroup() {
+    ensureSetlistGroupsInitialized();
+    const curSl = getCurrentSetlist();
+    const oldName = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+      ? activeSetlistGroupFilter
+      : (curSl && curSl.group) || appState.setlistGroups[0];
+    if (!oldName) return;
+    const newNameRaw = prompt('Đổi tên nhóm:', oldName);
+    if (!newNameRaw || !newNameRaw.trim() || newNameRaw.trim() === oldName) return;
+    const newName = newNameRaw.trim();
+    if (!appState.setlistGroups.includes(newName)) appState.setlistGroups.push(newName);
+    Object.values(appState.setlists || {}).forEach((sl) => { if (sl.group === oldName) sl.group = newName; });
+    if (activeSetlistGroupFilter === oldName) activeSetlistGroupFilter = newName;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã đổi tên nhóm thành "${newName}"`);
+  }
+
+  function renderSetlistSelect() {
+    renderSetlistGroupSelect();
+    const select = document.getElementById('setlist-select');
+    if (!select) return;
+    select.innerHTML = '';
+    const lists = getFilteredSetlistsByGroup();
+    lists.forEach((sl) => {
+      const opt = document.createElement('option');
+      opt.value = sl.id;
+      opt.textContent = `${sl.name} (${sl.songs.length})`;
+      opt.selected = sl.id === appState.currentSetlistId;
+      select.appendChild(opt);
+    });
+  }
+
+  async function switchSetlist(id) {
+    appState.currentSetlistId = id;
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
+    renderSongList();
+  }
+
+  async function createNewSetlist() {
+    const name = prompt('Nhập tên Setlist mới:', 'Setlist Biểu Diễn');
+    if (!name || !name.trim()) return;
+    ensureSetlistGroupsInitialized();
+    const id = 'sl_' + Date.now();
+    const grp = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+      ? activeSetlistGroupFilter
+      : '🎼 Nhạc Bản Để Đàn (Band / Sheet)';
+    appState.setlists[id] = { id, name: name.trim(), group: grp, songs: [] };
+    appState.currentSetlistId = id;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tạo Setlist "${name.trim()}"`);
+  }
+
+  async function renameCurrentSetlist() {
+    const sl = getCurrentSetlist();
+    const name = prompt('Đổi tên Setlist:', sl.name);
+    if (!name || !name.trim()) return;
+    sl.name = name.trim();
+    await saveAppState();
+    renderSetlistSelect();
+  }
+
+  async function deleteCurrentSetlist() {
+    const keys = Object.keys(appState.setlists);
+    if (keys.length <= 1) {
+      StorageEngine.showToast('Không thể xóa Setlist duy nhất.', 'warn');
+      return;
+    }
+    const sl = getCurrentSetlist();
+    if (!confirm(`Xóa Setlist "${sl.name}" và các bài hát trong đó?`)) return;
+    for (const s of sl.songs) {
+      if (s.fileId) await dbDelete('files', s.fileId);
+    }
+    delete appState.setlists[sl.id];
+    appState.currentSetlistId = Object.keys(appState.setlists)[0];
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  // ================= GROUP MANAGER MODAL =================
+  let groupManagerSelectedSlIds = new Set();
+
+  function openSetlistGroupManagerModal() {
+    ensureSetlistGroupsInitialized();
+    const cur = getCurrentSetlist();
+    groupManagerSelectedSlIds = new Set(cur && cur.id ? [cur.id] : []);
+    document.getElementById('gm-status').textContent = '';
+    renderGroupManagerModalUI();
+    document.getElementById('setlist-group-manager-modal').classList.add('open');
+  }
+
+  function closeSetlistGroupManagerModal() {
+    document.getElementById('setlist-group-manager-modal').classList.remove('open');
+  }
+
+  function renderGroupManagerModalUI() {
+    ensureSetlistGroupsInitialized();
+    const allLists = Object.values(appState.setlists || {});
+    const targetSel = document.getElementById('gm-target-group-select');
+    if (targetSel) {
+      targetSel.innerHTML = appState.setlistGroups.map((g) => {
+        const cnt = allLists.filter((s) => s.group === g).length;
+        return `<option value="${escapeHtml(g)}">${escapeHtml(g)} (${cnt})</option>`;
+      }).join('');
+    }
+    const listBox = document.getElementById('gm-setlist-checklist');
+    if (listBox) {
+      listBox.innerHTML = allLists.map((sl) => {
+        const checked = groupManagerSelectedSlIds.has(sl.id) ? 'checked' : '';
+        return `
+          <label style="display:flex; align-items:center; gap:8px; padding:6px 8px; background:#1e1e1e; border-radius:5px; cursor:pointer; font-size:0.85em;">
+            <input type="checkbox" ${checked} onchange="if(this.checked) groupManagerSelectedSlIds.add('${escapeHtml(sl.id)}'); else groupManagerSelectedSlIds.delete('${escapeHtml(sl.id)}');">
+            <span style="flex:1; font-weight:600;">${escapeHtml(sl.name)}</span>
+            <small style="color:#ffd54f;">${escapeHtml(sl.group || '')}</small>
+          </label>`;
+      }).join('');
+    }
+    const mgBox = document.getElementById('gm-groups-manage-list');
+    if (mgBox) {
+      mgBox.innerHTML = appState.setlistGroups.map((g) => `
+        <div style="display:flex; justify-content:space-between; align-items:center; padding:5px 8px; background:#171717; border-radius:5px; font-size:0.82em;">
+          <span>${escapeHtml(g)}</span>
+          <button type="button" class="secondary" style="padding:3px 7px;" onclick="renameGroupDirect('${escapeHtml(g)}')">✎</button>
+        </div>`).join('');
+    }
+  }
+
+  async function renameGroupDirect(oldName) {
+    const next = prompt('Đổi tên nhóm:', oldName);
+    if (!next || !next.trim() || next.trim() === oldName) return;
+    const clean = next.trim();
+    if (!appState.setlistGroups.includes(clean)) appState.setlistGroups.push(clean);
+    Object.values(appState.setlists || {}).forEach((sl) => { if (sl.group === oldName) sl.group = clean; });
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+  }
+
+  async function gmCreateAndSelectNewGroup() {
+    const inp = document.getElementById('gm-new-group-input');
+    const name = inp ? inp.value.trim() : '';
+    if (!name) return;
+    ensureSetlistGroupsInitialized();
+    if (!appState.setlistGroups.includes(name)) appState.setlistGroups.push(name);
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+    document.getElementById('gm-target-group-select').value = name;
+  }
+
+  async function gmApplyMoveSetlistsToGroup() {
+    const targetGroup = document.getElementById('gm-target-group-select').value;
+    if (!targetGroup || groupManagerSelectedSlIds.size === 0) return;
+    groupManagerSelectedSlIds.forEach((id) => {
+      if (appState.setlists[id]) appState.setlists[id].group = targetGroup;
+    });
+    await saveAppState();
+    renderSetlistSelect();
+    renderGroupManagerModalUI();
+    document.getElementById('gm-status').textContent = `✅ Đã chuyển ${groupManagerSelectedSlIds.size} Setlist sang "${targetGroup}".`;
+  }
+
+  // ================= UPLOAD FILE / FOLDER / CHORD / TXT SPLIT =================
+  function onUploadGroupModeChange() {
+    const mode = document.getElementById('upload-group-mode').value;
+    const nameInp = document.getElementById('upload-group-name');
+    nameInp.style.display = mode === 'current' ? 'none' : 'block';
+    if (mode === 'songbook_new') nameInp.placeholder = 'Tên Song Book mới...';
+    if (mode === 'rhythm_group') nameInp.placeholder = 'Tên Điệu (vd: Bolero)...';
+  }
+
+  function resolveTargetSetlistForUpload(files, isFolder = false) {
+    const mode = document.getElementById('upload-group-mode').value;
+    let customName = document.getElementById('upload-group-name').value.trim();
+    if (mode === 'songbook_new' || isFolder) {
+      if (!customName && isFolder && files[0] && files[0].webkitRelativePath) {
+        customName = files[0].webkitRelativePath.split('/')[0].trim();
+      }
+      if (customName) {
+        const existing = Object.values(appState.setlists).find((s) => s.name.toLowerCase() === customName.toLowerCase());
+        if (existing) {
+          appState.currentSetlistId = existing.id;
+          return existing;
+        }
+        const newId = 'sl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5);
+        const newSl = { id: newId, name: customName, group: '🎼 Nhạc Bản Để Đàn (Band / Sheet)', songs: [] };
+        appState.setlists[newId] = newSl;
+        appState.currentSetlistId = newId;
+        return newSl;
+      }
+    }
+    return getCurrentSetlist();
+  }
+
+  function detectRhythmForFile(file, fallbackRhythm) {
+    if (fallbackRhythm) return fallbackRhythm;
+    const base = file.name.replace(/\.[^/.]+$/, '');
+    const m = base.match(/\[([^\]]+)\]\s*$/);
+    if (m && m[1].trim()) return m[1].trim();
+    return '';
+  }
+
+  async function handleBatchFilesUpload(files, isFolder = false) {
+    const validFiles = Array.from(files || []).filter((f) => {
+      const n = f.name.toLowerCase();
+      return f.type === 'application/pdf' || f.type === 'text/plain' || (f.type && f.type.startsWith('image/'))
+        || n.endsWith('.pdf') || n.endsWith('.jpg') || n.endsWith('.jpeg') || n.endsWith('.png') || n.endsWith('.webp') || n.endsWith('.txt');
+    });
+    if (!validFiles.length) return;
+
+    const mode = document.getElementById('upload-group-mode').value;
+    const customGroupName = document.getElementById('upload-group-name').value.trim();
+    const sl = resolveTargetSetlistForUpload(validFiles, isFolder);
+    let lastId = null;
+    let cloudUploadOk = 0;
+    let cloudUploadFail = 0;
+
+    for (const file of validFiles) {
+      const lower = file.name.toLowerCase();
+      const isPdf = file.type === 'application/pdf' || lower.endsWith('.pdf');
+      const isTxt = !isPdf && (file.type === 'text/plain' || lower.endsWith('.txt'));
+      const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const songId = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+      const buffer = await file.arrayBuffer();
+      const mimeType = isPdf ? 'application/pdf' : (isTxt ? 'text/plain' : (file.type || 'image/jpeg'));
+
+      await dbPut('files', fileId, { data: buffer, mimeType });
+      let cloudPath = null;
+      if (sbEnabled) {
+        cloudPath = await uploadFileToSupabaseStorage(fileId, buffer, mimeType, isPdf ? 'pdf' : (isTxt ? 'txt' : 'jpg'));
+        if (cloudPath) cloudUploadOk++;
+        else cloudUploadFail++;
+      }
+      const rhythm = detectRhythmForFile(file, mode === 'rhythm_group' ? customGroupName : '');
+      const textContent = isTxt ? new TextDecoder('utf-8').decode(buffer) : undefined;
+
+      sl.songs.push({
+        id: songId,
+        title: file.name.replace(/\.[^/.]+$/, ''),
+        type: isPdf ? 'pdf' : (isTxt ? 'txt' : 'image'),
+        fileId,
+        cloudPath,
+        chordText: textContent,
+        chordRhythm: rhythm || undefined,
+        midi: null,
+        notes: { style: rhythm || '', bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: '' }
+      });
+      lastId = songId;
+    }
+
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    if (lastId) openSong(lastId);
+    if (sbEnabled && cloudUploadFail > 0) {
+      StorageEngine.showToast(`Đã lưu ${validFiles.length} file. Cloud Storage lỗi ${cloudUploadFail} file (kiểm tra bucket 'sheets').`, 'warn');
+    } else {
+      StorageEngine.showToast(`Đã tải ${validFiles.length} file vào "${sl.name}"${sbEnabled ? ' & đồng bộ Cloud' : ''}`);
+    }
+  }
+
+  document.getElementById('file-input').addEventListener('change', async (e) => {
+    await handleBatchFilesUpload(e.target.files, false);
+    e.target.value = '';
+  });
+  document.getElementById('folder-input').addEventListener('change', async (e) => {
+    await handleBatchFilesUpload(e.target.files, true);
+    e.target.value = '';
+  });
+
+  function openChordModal(editSong = null) {
+    if (editSong) {
+      editingChordSongId = editSong.id;
+      document.getElementById('chord-title-input').value = editSong.title || '';
+      document.getElementById('chord-key-input').value = editSong.chordKey || '';
+      document.getElementById('chord-rhythm-input').value = editSong.chordRhythm || '';
+      document.getElementById('chord-content-input').value = editSong.chordText || '';
+    } else {
+      editingChordSongId = null;
+      const qEl = document.getElementById('web-search-query');
+      document.getElementById('chord-title-input').value = qEl ? qEl.value.trim() : '';
+      document.getElementById('chord-key-input').value = '';
+      document.getElementById('chord-rhythm-input').value = '';
+      document.getElementById('chord-content-input').value = '';
+    }
+    document.getElementById('chord-modal').classList.add('open');
+  }
+
+  function closeChordModal() {
+    document.getElementById('chord-modal').classList.remove('open');
+    editingChordSongId = null;
+  }
+
+  async function saveChordSheet() {
+    const title = document.getElementById('chord-title-input').value.trim() || 'Bài hát chưa đặt tên';
+    const chordKey = document.getElementById('chord-key-input').value.trim();
+    const chordRhythm = document.getElementById('chord-rhythm-input').value.trim();
+    const chordText = document.getElementById('chord-content-input').value;
+    if (!chordText.trim()) {
+      StorageEngine.showToast('Vui lòng nhập nội dung hợp âm / lời bài hát.', 'warn');
+      return;
+    }
+
+    const sl = getCurrentSetlist();
+    let targetId = editingChordSongId;
+    if (editingChordSongId) {
+      const existing = sl.songs.find((s) => s.id === editingChordSongId);
+      if (existing) {
+        existing.title = title;
+        existing.chordKey = chordKey;
+        existing.chordRhythm = chordRhythm;
+        existing.chordText = chordText;
+      }
+    } else {
+      targetId = 'song_' + Date.now();
+      sl.songs.push({
+        id: targetId,
+        title,
+        type: 'chord',
+        chordKey,
+        chordRhythm,
+        chordText,
+        midi: null,
+        notes: { style: chordRhythm, bank: '', reg: '', tempo: '', memo: chordKey ? `Tông: ${chordKey}` : '' }
+      });
+    }
+
+    await saveAppState();
+    closeChordModal();
+    renderSetlistSelect();
+    renderSongList();
+    if (targetId) openSong(targetId);
+    StorageEngine.showToast('Đã lưu sheet hợp âm.');
+  }
+
+  let parsedSplitSongs = [];
+  function openTxtSplitModal(initialText = '') {
+    document.getElementById('txt-split-raw').value = initialText || '';
+    document.getElementById('txt-split-modal').classList.add('open');
+    previewTxtSplit();
+  }
+  function openTxtSplitModalFromActive() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    openTxtSplitModal(song && song.chordText ? song.chordText : '');
+  }
+  function closeTxtSplitModal() {
+    document.getElementById('txt-split-modal').classList.remove('open');
+  }
+  document.getElementById('txt-split-file-input').addEventListener('change', async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    document.getElementById('txt-split-raw').value = await f.text();
+    previewTxtSplit();
+    e.target.value = '';
+  });
+
+  function parseMultiSongTxt(rawText, mode = 'auto') {
+    const text = (rawText || '').replace(/\r\n/g, '\n').trim();
+    if (!text) return [];
+    const hasDelimiter = /^\s*(?:={3,}|-{3,}|\*{3,}|#{2,})\s*$/m.test(text);
+    const hasNumbered = /^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+[A-ZÀ-Ỹ])/im.test(text);
+    const eff = mode === 'auto' ? (hasDelimiter ? 'delimiter' : (hasNumbered ? 'numbered' : 'blank2')) : mode;
+
+    let chunks = [];
+    if (eff === 'delimiter') chunks = text.split(/^\s*(?:={3,}|-{3,}|\*{3,}|#{2,}).*$/m);
+    else if (eff === 'numbered') chunks = text.split(/(?=^\s*(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+))/im);
+    else chunks = text.split(/\n{3,}/);
+
+    return chunks.map((c) => c.trim()).filter(Boolean).map((cleaned, idx) => {
+      const lines = cleaned.split('\n');
+      const title = lines[0].trim().replace(/^(?:bài\s*\d+[:.\-\s]+|\d{1,3}[.)\-:]\s+)/i, '').trim() || `Bài ${idx + 1}`;
+      return { title, chordText: lines.slice(1).join('\n').trim() || cleaned };
+    });
+  }
+
+  function previewTxtSplit() {
+    parsedSplitSongs = parseMultiSongTxt(
+      document.getElementById('txt-split-raw').value,
+      document.getElementById('txt-split-mode').value
+    );
+    document.getElementById('txt-split-count-badge').textContent = `${parsedSplitSongs.length} bài`;
+    document.getElementById('txt-split-preview').innerHTML = parsedSplitSongs.map((s, i) =>
+      `<div style="padding:5px 6px; border-bottom:1px solid #262626;"><b>${i + 1}. ${escapeHtml(s.title)}</b></div>`
+    ).join('') || '<div style="color:#888; text-align:center; padding:12px;">Chưa có nội dung để tách.</div>';
+  }
+
+  async function importSplitSongsToSetlist() {
+    if (!parsedSplitSongs.length) return;
+    const sl = getCurrentSetlist();
+    for (const item of parsedSplitSongs) {
+      sl.songs.push({
+        id: 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        title: item.title,
+        type: 'txt',
+        chordText: item.chordText,
+        midi: null,
+        notes: { style: '', bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: '' }
+      });
+    }
+    const cnt = parsedSplitSongs.length;
+    await saveAppState();
+    closeTxtSplitModal();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã tách ${cnt} bài vào "${sl.name}".`);
+  }
+
+  // ================= VIEWER & CHORD RENDERING =================
+  const NOTES_SHARP = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  const FLAT_MAP = { 'Db': 'C#', 'Eb': 'D#', 'Gb': 'F#', 'Ab': 'G#', 'Bb': 'A#' };
+
+  function transposeChordName(chord, semitones) {
+    if (!semitones) return chord;
+    return chord.replace(/^([A-G][#b]?)(.*)$/, (_, root, suffix) => {
+      const norm = FLAT_MAP[root] || root;
+      const idx = NOTES_SHARP.indexOf(norm);
+      if (idx === -1) return chord;
+      return NOTES_SHARP[(idx + semitones % 12 + 12) % 12] + suffix;
+    });
+  }
+
+  function formatChordSheetHtml(rawText, semitones) {
+    return (rawText || '').split(/\r?\n/).map((line) => {
+      if (/\[[A-G][#b]?[^\]]*\]/.test(line)) {
+        const highlighted = escapeHtml(line).replace(/\[([A-G][#b]?[^\]]*)\]/g, (_, ch) =>
+          `<span class="chord-token">${transposeChordName(ch, semitones)}</span>`
+        );
+        return `<div class="lyric-line">${highlighted}</div>`;
+      }
+      const trimmed = line.trim();
+      if (trimmed.length > 0 && /^([A-G][#b]?(m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*\s*)+$/.test(trimmed)) {
+        const transposed = line.replace(/\b([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)\b/g, (m) =>
+          transposeChordName(m, semitones)
+        );
+        return `<div class="chord-line-above">${escapeHtml(transposed)}</div>`;
+      }
+      return `<div class="lyric-line">${escapeHtml(line) || '&nbsp;'}</div>`;
+    }).join('');
+  }
+
+  async function openSong(songId) {
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find((s) => s.id === songId);
+    if (!song) return;
+
+    if (isCompactTabletScreen()) toggleSidebar(false);
+    activeSongId = songId;
+    currentPageNum = 1;
+    currentTranspose = 0;
+    zoomScale = 1.0;
+    document.getElementById('viewer').classList.remove('zoomed');
+    document.getElementById('content-wrapper').classList.remove('dual-page-mode');
+    renderSongList();
+    loadSongNotesUI(song);
+
+    const wrapper = document.getElementById('content-wrapper');
+    const pageControls = document.getElementById('page-controls');
+    if (currentBlobUrl) { URL.revokeObjectURL(currentBlobUrl); currentBlobUrl = null; }
+    currentPdfDoc = null;
+    totalPages = 1;
+
+    if (song.type === 'chord' || song.type === 'txt') {
+      pageControls.style.display = 'none';
+      if (!song.chordText && song.fileId) {
+        let rec = await dbGet('files', song.fileId);
+        if ((!rec || !rec.data) && sbEnabled) rec = await downloadFileFromSupabaseStorage(song);
+        if (rec && rec.data) song.chordText = new TextDecoder('utf-8').decode(rec.data);
+      }
+      renderChordSheetView(song);
+      return;
+    }
+
+    let fileRecord = song.fileId ? await dbGet('files', song.fileId) : null;
+    if ((!fileRecord || !fileRecord.data) && sbEnabled) {
+      wrapper.innerHTML = '<div style="color:#ffd54f;">☁️ Đang tải file PDF/JPG từ Supabase Cloud...</div>';
+      fileRecord = await downloadFileFromSupabaseStorage(song);
+    }
+    if (!fileRecord || !fileRecord.data) {
+      wrapper.innerHTML = `
+        <div class="empty-state" style="color:#ff8a80;">
+          <h3 style="margin-top:0;">Chưa có dữ liệu file trên máy này</h3>
+          <p>Bài <b>"${escapeHtml(song.title)}"</b> đã có tên từ Cloud nhưng file PDF/JPG chưa tải được từ Supabase Storage bucket <code>sheets</code>.</p>
+          <p style="font-size:0.86em; color:#ccc;">Hãy kiểm tra trên máy tính đã tải file lên chưa, hoặc dùng nút <b>💾 Export</b> trên PC rồi <b>📂 Import</b> sang iPad.</p>
+          <button type="button" class="web-btn" onclick="openSong('${escapeHtml(song.id)}')">↻ Thử tải lại từ Cloud</button>
+        </div>`;
+      return;
+    }
+
+    if (song.type === 'image') {
+      pageControls.style.display = 'none';
+      const blob = new Blob([fileRecord.data], { type: fileRecord.mimeType || 'image/jpeg' });
+      currentBlobUrl = URL.createObjectURL(blob);
+      wrapper.innerHTML = `<img class="sheet-img" src="${currentBlobUrl}">`;
+    } else if (song.type === 'pdf') {
+      const pdfBlob = new Blob([fileRecord.data], { type: 'application/pdf' });
+      currentBlobUrl = URL.createObjectURL(pdfBlob);
+      try {
+        if (typeof pdfjsLib === 'undefined') throw new Error('PDF.js chưa sẵn sàng');
+        const bytes = new Uint8Array(fileRecord.data instanceof ArrayBuffer ? fileRecord.data.slice(0) : new Uint8Array(fileRecord.data).buffer.slice(0));
+        currentPdfDoc = await pdfjsLib.getDocument({ data: bytes }).promise;
+        totalPages = currentPdfDoc.numPages;
+        pageControls.style.display = 'flex';
+        await renderPdfPage(1);
+      } catch (_) {
+        pageControls.style.display = 'none';
+        wrapper.innerHTML = `<iframe class="pdf-fallback" src="${currentBlobUrl}"></iframe>`;
+      }
+    }
+  }
+
+  function renderChordSheetView(song) {
+    const wrapper = document.getElementById('content-wrapper');
+    wrapper.classList.remove('dual-page-mode');
+    const keyText = song.chordKey ? transposeChordName(song.chordKey, currentTranspose) : '';
+    wrapper.innerHTML = `
+      <div class="chord-sheet-view" id="chord-sheet-box">
+        <div class="chord-sheet-header">
+          <div>
+            <h2 style="margin:0; font-size:1.25em;">${escapeHtml(song.title)}</h2>
+            <div style="font-size:0.82em; color:#aaa;">
+              ${keyText ? `Tông: <b style="color:#ffd54f;">${escapeHtml(keyText)}</b> (${currentTranspose >= 0 ? '+' + currentTranspose : currentTranspose})` : ''}
+              ${song.chordRhythm ? ` • Điệu: <b>${escapeHtml(song.chordRhythm)}</b>` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="icon-btn" onclick="changeTranspose(-1)">♭ -1</button>
+            <button type="button" class="icon-btn" onclick="changeTranspose(1)">♯ +1</button>
+            <button type="button" class="secondary" onclick="editActiveChordSong()">✎ Sửa</button>
+            <button type="button" class="web-btn" onclick="openTxtSplitModalFromActive()">✂️ Tách bài</button>
+          </div>
+        </div>
+        <div id="chord-body">${formatChordSheetHtml(song.chordText || '', currentTranspose)}</div>
+      </div>`;
+    fitWholeChordSheetToScreen();
+  }
+
+  function changeTranspose(delta) {
+    currentTranspose += delta;
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  function editActiveChordSong() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) openChordModal(song);
+  }
+
+  async function renderPdfPage(num) {
+    if (!currentPdfDoc) return;
+    currentPageNum = Math.min(Math.max(1, num), totalPages);
+    const viewer = document.getElementById('viewer');
+    const wrapper = document.getElementById('content-wrapper');
+    const isDual = dualPageEnabled && totalPages > 1;
+    const hasSecondPage = isDual && (currentPageNum + 1 <= totalPages);
+
+    document.getElementById('page-indicator').textContent = hasSecondPage
+      ? `${currentPageNum}-${currentPageNum + 1} / ${totalPages}`
+      : `${currentPageNum} / ${totalPages}`;
+
+    wrapper.classList.toggle('dual-page-mode', hasSecondPage);
+
+    const availW = hasSecondPage ? (viewer.clientWidth - 36) / 2 : (viewer.clientWidth - 20);
+    const availH = viewer.clientHeight - 60;
+
+    async function buildPageCanvas(pageNumber) {
+      const page = await currentPdfDoc.getPage(pageNumber);
+      const unscaled = page.getViewport({ scale: 1 });
+      const fitScale = Math.min(availW / unscaled.width, availH / unscaled.height);
+      const viewport = page.getViewport({ scale: Math.max(fitScale, 1.5) * zoomScale });
+      const canvas = document.createElement('canvas');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      canvas.style.width = (unscaled.width * fitScale * zoomScale) + 'px';
+      canvas.style.height = (unscaled.height * fitScale * zoomScale) + 'px';
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+      return canvas;
+    }
+
+    const firstCanvas = await buildPageCanvas(currentPageNum);
+    const secondCanvas = hasSecondPage ? await buildPageCanvas(currentPageNum + 1) : null;
+
+    wrapper.innerHTML = '';
+    wrapper.appendChild(firstCanvas);
+    if (secondCanvas) wrapper.appendChild(secondCanvas);
+  }
+
+  async function changePage(delta) {
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find((s) => s.id === activeSongId);
+    if (song && song.type === 'pdf' && currentPdfDoc) {
+      const step = dualPageEnabled ? 2 : 1;
+      const next = currentPageNum + (delta * step);
+      if (next >= 1 && next <= totalPages) {
+        await renderPdfPage(next);
+        return;
+      }
+      if (delta > 0 && currentPageNum < totalPages) {
+        await renderPdfPage(totalPages);
+        return;
+      }
+    }
+    const idx = sl.songs.findIndex((s) => s.id === activeSongId);
+    if (idx !== -1 && sl.songs[idx + delta]) await openSong(sl.songs[idx + delta].id);
+  }
+
+  function adjustZoom(delta) {
+    autoFitWholeSong = false;
+    zoomScale = Math.min(Math.max(0.5, zoomScale + delta), 3.0);
+    document.getElementById('viewer').classList.toggle('zoomed', zoomScale > 1.01);
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    if (song.type === 'pdf' && currentPdfDoc) renderPdfPage(currentPageNum);
+    else if (song.type === 'chord' || song.type === 'txt') renderChordSheetView(song);
+  }
+
+  function fitWholeChordSheetToScreen() {
+    const box = document.getElementById('chord-sheet-box');
+    const viewer = document.getElementById('viewer');
+    if (!box || !viewer) return;
+
+    box.classList.toggle('two-cols', dualPageEnabled);
+
+    if (!autoFitWholeSong || zoomScale !== 1.0) {
+      box.classList.toggle('fit-screen-active', dualPageEnabled);
+      return;
+    }
+    box.classList.add('fit-screen-active');
+    let px = window.innerWidth <= 600 ? 15 : 19;
+    box.style.fontSize = px + 'px';
+    while (box.scrollHeight > viewer.clientHeight - 40 && px > 10.5) {
+      px -= 0.5;
+      box.style.fontSize = px + 'px';
+    }
+  }
+
+  function toggleFitWholeSong() {
+    autoFitWholeSong = !autoFitWholeSong;
+    zoomScale = 1.0;
+    document.getElementById('fit-screen-btn').classList.toggle('active-btn', autoFitWholeSong);
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  async function toggleDualPageView() {
+    dualPageEnabled = !dualPageEnabled;
+    document.getElementById('dual-page-btn').classList.toggle('active-btn', dualPageEnabled);
+    const wrapper = document.getElementById('content-wrapper');
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) {
+      StorageEngine.showToast(dualPageEnabled ? 'Đã bật chế độ 2 Trang' : 'Đã tắt chế độ 2 Trang');
+      return;
+    }
+
+    if (song.type === 'pdf' && currentPdfDoc) {
+      await renderPdfPage(currentPageNum);
+    } else if (song.type === 'chord' || song.type === 'txt') {
+      wrapper.classList.remove('dual-page-mode');
+      fitWholeChordSheetToScreen();
+    }
+  }
+
+  function openWebInViewer(source) {
+    const q = document.getElementById('web-search-query').value.trim();
+    const siteName = source === 'hav' ? 'Hợp Âm Việt' : 'Hợp Âm Chuẩn';
+    const directUrl = source === 'hav'
+      ? (q ? 'https://hopamviet.vn/chord/search.html?s=' + encodeURIComponent(q) : 'https://hopamviet.vn')
+      : (q ? 'https://hopamchuan.com/search?q=' + encodeURIComponent(q) : 'https://hopamchuan.com');
+    const embedUrl = source === 'hav'
+      ? (q ? 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(q + ' site:hopamviet.vn') : 'https://hopamviet.vn')
+      : directUrl;
+
+    if (isCompactTabletScreen()) toggleSidebar(false);
+    activeSongId = null;
+    renderSongList();
+    document.getElementById('content-wrapper').innerHTML = `
+      <div class="web-embed-container">
+        <div class="web-embed-bar">
+          <span style="color:#ffd54f; font-weight:600;">🌐 ${siteName}: ${escapeHtml(q || siteName)}</span>
+          <div style="display:flex; gap:6px;">
+            <button type="button" class="web-btn" onclick="openChordModal()">🎸 + Lưu Hợp Âm</button>
+            <a class="web-link" href="${escapeHtml(directUrl)}" target="_blank" rel="noopener noreferrer">↗ Mở ${siteName}</a>
+          </div>
+        </div>
+        <iframe class="web-embed-frame" src="${escapeHtml(embedUrl)}" referrerpolicy="no-referrer"></iframe>
+      </div>`;
+  }
+
+  // ================= NOTES & METRONOME =================
+  function populateMoveSongbookSelect(currentSlId) {
+    const sel = document.getElementById('move-songbook-select');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Chuyển sang Song Book khác --</option>';
+    Object.values(appState.setlists).forEach((sl) => {
+      if (sl.id !== currentSlId) sel.innerHTML += `<option value="${escapeHtml(sl.id)}">${escapeHtml(sl.name)}</option>`;
+    });
+  }
+
+  function loadSongNotesUI(song) {
+    const sl = getCurrentSetlist();
+    populateMoveSongbookSelect(sl ? sl.id : '');
+    const n = song.notes || {};
+    document.getElementById('note-style').value = n.style || '';
+    document.getElementById('note-bank').value = n.bank || '';
+    document.getElementById('note-reg').value = n.reg || '';
+    document.getElementById('note-tempo').value = n.tempo || '';
+    document.getElementById('song-memo').value = n.memo || '';
+    document.getElementById('quick-rhythm-input').value = song.chordRhythm || n.style || '';
+    if (n.tempo && !isNaN(parseInt(n.tempo, 10))) {
+      bpm = Math.min(Math.max(40, parseInt(n.tempo, 10)), 260);
+      document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+    }
+    updateNotesBadge(n);
+  }
+
+  async function saveSongNotes(updateTempo = false) {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    song.notes = {
+      style: document.getElementById('note-style').value,
+      bank: document.getElementById('note-bank').value,
+      reg: document.getElementById('note-reg').value,
+      tempo: document.getElementById('note-tempo').value,
+      memo: document.getElementById('song-memo').value
+    };
+    if (updateTempo && song.notes.tempo) {
+      const val = parseInt(song.notes.tempo, 10);
+      if (!isNaN(val) && val >= 40 && val <= 260) {
+        bpm = val;
+        document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+      }
+    }
+    updateNotesBadge(song.notes);
+    await saveAppState({ syncCloud: false, silent: true });
+
+    // Tự động đẩy ghi chú lên Cloud sau 1.2 giây ngừng gõ để iPad nhận ngay
+    if (sbEnabled) {
+      clearTimeout(notesSaveDebounceTimer);
+      notesSaveDebounceTimer = setTimeout(() => {
+        pushStateToSupabase(false);
+      }, 1200);
+    }
+  }
+
+  function updateNotesBadge(n) {
+    const badge = document.getElementById('notes-badge');
+    const parts = [];
+    if (n.style) parts.push(`🎹 Style: <b>${escapeHtml(n.style)}</b>`);
+    if (n.bank) parts.push(`📁 Bank: <b>${escapeHtml(n.bank)}</b>`);
+    if (n.reg) parts.push(`🔢 Reg: <b>${escapeHtml(n.reg)}</b>`);
+    if (n.tempo) parts.push(`⏱ Tempo: <b>${escapeHtml(n.tempo)}</b>`);
+    if (n.memo) parts.push(`📝 ${escapeHtml(n.memo)}`);
+    document.getElementById('notes-badge-text').innerHTML = parts.join(' &nbsp;|&nbsp; ');
+    badge.style.display = parts.length ? 'flex' : 'none';
+  }
+
+  async function applyQuickRhythmToActiveSong() {
+    const rhythm = document.getElementById('quick-rhythm-input').value.trim();
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song || !rhythm) return;
+    song.chordRhythm = rhythm;
+    song.notes = song.notes || {};
+    song.notes.style = rhythm;
+    document.getElementById('note-style').value = rhythm;
+    updateNotesBadge(song.notes);
+    await saveAppState();
+    renderSongList();
+    StorageEngine.showToast(`Đã lưu điệu "${rhythm}"`);
+  }
+
+  async function moveActiveSongToSelectedBook() {
+    const targetId = document.getElementById('move-songbook-select').value;
+    if (!activeSongId || !targetId) return;
+    const src = getCurrentSetlist();
+    const dst = appState.setlists[targetId];
+    const idx = src.songs.findIndex((s) => s.id === activeSongId);
+    if (idx === -1 || !dst) return;
+    const [song] = src.songs.splice(idx, 1);
+    song.notes = song.notes || {};
+    song.notes.bank = dst.name;
+    dst.songs.push(song);
+    appState.currentSetlistId = dst.id;
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    StorageEngine.showToast(`Đã chuyển "${song.title}" sang "${dst.name}"`);
+  }
+
+  function openActiveSongOnYouTube() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    const q = song ? `${song.title} ${(song.chordRhythm || (song.notes && song.notes.style) || '')} beat karaoke` : '';
+    window.open(q ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q.trim()) : 'https://www.youtube.com', '_blank', 'noopener,noreferrer');
+  }
+
+  function changeBpm(delta) {
+    bpm = Math.min(Math.max(40, bpm + delta), 260);
+    document.getElementById('bpm-display').textContent = `${bpm} BPM`;
+    if (metroInterval) { clearInterval(metroInterval); metroInterval = setInterval(triggerBeat, 60000 / bpm); }
+  }
+
+  function triggerBeat() {
+    const led = document.getElementById('beat-led');
+    led.classList.add('flash');
+    setTimeout(() => led.classList.remove('flash'), 90);
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.frequency.value = 900;
+      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.05);
+    } catch (_) {}
+  }
+
+  function toggleMetronome() {
+    const btn = document.getElementById('metro-btn');
+    if (metroInterval) { clearInterval(metroInterval); metroInterval = null; btn.textContent = '▶'; }
+    else { triggerBeat(); metroInterval = setInterval(triggerBeat, 60000 / bpm); btn.textContent = '⏸'; }
+  }
+
+  // ================= SONG LIST, FILTER & BULK =================
+  function setSearchScope(scope) {
+    activeSearchScope = scope;
+    document.querySelectorAll('#search-scope-pills .filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.scope === scope));
+    renderSongList();
+  }
+
+  function setTypeFilter(typeKey) {
+    activeTypeFilter = typeKey;
+    document.querySelectorAll('#type-filter-pills .filter-pill').forEach((b) => b.classList.toggle('active', b.dataset.filter === typeKey));
+    renderSongList();
+  }
+
+  function clearSongFilter() {
+    activeTypeFilter = 'all';
+    document.getElementById('song-search-input').value = '';
+    setTypeFilter('all');
+  }
+
+  function focusAndFilterPdf() {
+    setTypeFilter('pdf');
+    document.getElementById('song-search-input').focus();
+  }
+
+  function openFirstVisibleSong() {
+    const first = document.querySelector('#song-list li[data-song-id]');
+    if (first) openSongFromAnySetlist(first.dataset.setlistId, first.dataset.songId);
+  }
+
+  async function openSongFromAnySetlist(slId, songId) {
+    if (slId && slId !== appState.currentSetlistId && appState.setlists[slId]) {
+      appState.currentSetlistId = slId;
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
+      renderSetlistSelect();
+    }
+    await openSong(songId);
+  }
+
+  function getTargetSetlistsForSearch() {
+    ensureSetlistGroupsInitialized();
+    const cur = getCurrentSetlist();
+    if (activeSearchScope === 'all') return Object.values(appState.setlists || {});
+    if (activeSearchScope === 'group') {
+      const grp = (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__') ? activeSetlistGroupFilter : (cur && cur.group);
+      return grp ? Object.values(appState.setlists || {}).filter((s) => s.group === grp) : Object.values(appState.setlists || {});
+    }
+    return cur ? [cur] : [];
+  }
+
+  function renderSongList() {
+    const list = document.getElementById('song-list');
+    const cur = getCurrentSetlist();
+    const rawQ = document.getElementById('song-search-input').value.trim();
+    const qLower = rawQ.toLowerCase();
+    const qNorm = normalizeSearchText(rawQ);
+    const isGlobal = activeSearchScope !== 'current';
+    list.innerHTML = '';
+
+    let count = 0;
+    getTargetSetlistsForSearch().forEach((targetSl) => {
+      (targetSl.songs || []).forEach((song, idx) => {
+        const matchType = activeTypeFilter === 'all'
+          || (activeTypeFilter === 'pdf' && song.type === 'pdf')
+          || (activeTypeFilter === 'image' && song.type === 'image')
+          || (activeTypeFilter === 'chord_txt' && (song.type === 'chord' || song.type === 'txt'));
+
+        const hay = [
+          song.title || '', song.chordKey || '', song.chordRhythm || '',
+          (song.notes && song.notes.style) || '', (song.notes && song.notes.bank) || '',
+          isGlobal ? (targetSl.name || '') : ''
+        ].join(' ');
+
+        const matchQ = !rawQ || hay.toLowerCase().includes(qLower) || normalizeSearchText(hay).includes(qNorm);
+        if (!matchType || !matchQ) return;
+        count++;
+
+        const li = document.createElement('li');
+        li.dataset.songId = song.id;
+        li.dataset.setlistId = targetSl.id;
+        if (song.id === activeSongId && targetSl.id === cur.id) li.classList.add('active');
+
+        const badgeClass = song.type === 'pdf' ? 'type-pdf' : (song.type === 'image' ? 'type-img' : (song.type === 'txt' ? 'type-txt' : 'type-chord'));
+        const badgeText = song.type === 'pdf' ? 'PDF' : (song.type === 'image' ? 'JPG' : (song.type === 'txt' ? 'TXT' : 'HỢP ÂM'));
+        const chk = (bulkSelectMode && !isGlobal)
+          ? `<input type="checkbox" ${selectedSongIds.has(song.id) ? 'checked' : ''} onclick="event.stopPropagation(); toggleSongSelection('${escapeHtml(song.id)}');">`
+          : '';
+
+        li.innerHTML = `
+          ${chk}
+          <span class="type-badge ${badgeClass}">${badgeText}</span>
+          <span class="song-title" title="${escapeHtml(song.title)}">${isGlobal ? '' : (idx + 1) + '. '}${escapeHtml(song.title)}</span>
+          <div class="item-controls" onclick="event.stopPropagation()">
+            <button type="button" class="icon-btn" style="background:#b86b00;" onclick="quickAddSongToFavorit('${escapeHtml(targetSl.id)}', '${escapeHtml(song.id)}')" title="Bỏ vào Favorit">⭐</button>
+            <button type="button" class="icon-btn" onclick="renameSong('${escapeHtml(song.id)}')" title="Đổi tên">✎</button>
+            <button type="button" class="danger" onclick="deleteSong('${escapeHtml(song.id)}')" title="Xóa">✕</button>
+          </div>`;
+
+        li.onclick = () => {
+          if (bulkSelectMode && !isGlobal) toggleSongSelection(song.id);
+          else openSongFromAnySetlist(targetSl.id, song.id);
+        };
+        list.appendChild(li);
+      });
+    });
+
+    document.getElementById('filtered-song-count').textContent = String(count);
+    if (count === 0) {
+      list.innerHTML = '<li style="cursor:default; color:#aaa; justify-content:center;">Không có bài hát phù hợp.</li>';
+    }
+  }
+
+  function toggleBulkSelectMode() {
+    bulkSelectMode = !bulkSelectMode;
+    if (!bulkSelectMode) selectedSongIds.clear();
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function toggleSongSelection(id) {
+    if (selectedSongIds.has(id)) selectedSongIds.delete(id);
+    else selectedSongIds.add(id);
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function selectAllVisibleSongs() {
+    getCurrentSetlist().songs.forEach((s) => selectedSongIds.add(s.id));
+    updateBulkUI();
+    renderSongList();
+  }
+
+  function updateBulkUI() {
+    document.getElementById('toggle-bulk-btn').classList.toggle('active-btn', bulkSelectMode);
+    document.getElementById('select-filtered-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-move-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-delete-btn').style.display = bulkSelectMode ? 'inline-flex' : 'none';
+    document.getElementById('bulk-count').textContent = String(selectedSongIds.size);
+    document.getElementById('bulk-del-count').textContent = String(selectedSongIds.size);
+  }
+
+  async function bulkMoveSelectedSongs() {
+    if (!selectedSongIds.size) return;
+    const src = getCurrentSetlist();
+    const others = Object.values(appState.setlists).filter((s) => s.id !== src.id);
+    if (!others.length) return;
+    const pick = prompt(`Chuyển ${selectedSongIds.size} bài sang:\n` + others.map((b, i) => `${i + 1}. ${b.name}`).join('\n'), '1');
+    const idx = parseInt(pick, 10) - 1;
+    if (idx < 0 || idx >= others.length) return;
+    const dst = others[idx];
+    const keep = [];
+    src.songs.forEach((s) => {
+      if (selectedSongIds.has(s.id)) dst.songs.push(s);
+      else keep.push(s);
+    });
+    src.songs = keep;
+    selectedSongIds.clear();
+    bulkSelectMode = false;
+    updateBulkUI();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  async function bulkDeleteSelectedSongs() {
+    if (!selectedSongIds.size || !confirm(`Xóa ${selectedSongIds.size} bài đã chọn?`)) return;
+    const sl = getCurrentSetlist();
+    const keep = [];
+    for (const s of sl.songs) {
+      if (selectedSongIds.has(s.id)) {
+        if (s.fileId) await dbDelete('files', s.fileId);
+      } else keep.push(s);
+    }
+    sl.songs = keep;
+    selectedSongIds.clear();
+    bulkSelectMode = false;
+    updateBulkUI();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  async function renameSong(songId) {
+    const song = getCurrentSetlist().songs.find((s) => s.id === songId);
+    if (!song) return;
+    const next = prompt('Đổi tên bài hát:', song.title);
+    if (!next || !next.trim()) return;
+    song.title = next.trim();
+    await saveAppState();
+    renderSongList();
+    if (song.id === activeSongId && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+  }
+
+  async function deleteSong(songId) {
+    const sl = getCurrentSetlist();
+    const idx = sl.songs.findIndex((s) => s.id === songId);
+    if (idx === -1 || !confirm(`Xóa "${sl.songs[idx].title}"?`)) return;
+    if (sl.songs[idx].fileId) await dbDelete('files', sl.songs[idx].fileId);
+    sl.songs.splice(idx, 1);
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+  }
+
+  // ================= FAVORIT & SHARE MODALS =================
+  let favModalMode = 'add';
+  let favSelectedSongKeys = new Set();
+
+  function ensureDefaultSingerFavoritSetlist() {
+    ensureSetlistGroupsInitialized();
+    const all = Object.values(appState.setlists || {});
+    let favs = all.filter((s) => s.group === FAVORIT_GROUP_NAME || (s.name || '').toLowerCase().includes('favorit'));
+    if (!favs.length) {
+      const id = 'sl_fav_' + Date.now();
+      appState.setlists[id] = { id, name: '🎤 Favorit Người Hát', group: FAVORIT_GROUP_NAME, songs: [] };
+      favs = [appState.setlists[id]];
+    }
+    return favs;
+  }
+
+  function cloneSongForFavorit(song, srcName) {
+    const c = JSON.parse(JSON.stringify(song));
+    c.id = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    c.midi = null;
+    c.notes = c.notes || {};
+    if (!c.notes.bank && srcName) c.notes.bank = srcName;
+    return c;
+  }
+
+  function isDuplicateSongInSetlist(targetSl, song) {
+    const normTitle = normalizeSearchText(song.title || '').trim();
+    return (targetSl.songs || []).some((s) =>
+      (song.fileId && s.fileId === song.fileId) ||
+      (normTitle && normalizeSearchText(s.title || '').trim() === normTitle && s.type === song.type)
+    );
+  }
+
+  async function quickAddSongToFavorit(srcSlId, songId) {
+    const src = appState.setlists[srcSlId] || getCurrentSetlist();
+    const song = (src.songs || []).find((s) => s.id === songId);
+    if (!song) return;
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const cur = getCurrentSetlist();
+    const target = (cur && (cur.group === FAVORIT_GROUP_NAME || (cur.name || '').toLowerCase().includes('favorit'))) ? cur : favs[0];
+    if (isDuplicateSongInSetlist(target, song)) {
+      StorageEngine.showToast(`"${song.title}" đã có trong ${target.name}`, 'warn');
+      return;
+    }
+    target.songs.push(cloneSongForFavorit(song, src.name));
+    await saveAppState();
+    renderSetlistSelect();
+    StorageEngine.showToast(`⭐ Đã thêm "${song.title}" vào ${target.name}`);
+  }
+
+  async function quickAddActiveSongToFavorit() {
+    if (!activeSongId) { openSingerFavoritPickerModal(); return; }
+    await quickAddSongToFavorit(appState.currentSetlistId, activeSongId);
+  }
+
+  function openQuickFavPicker() {
+    if (!activeSongId) { openSingerFavoritPickerModal(); return; }
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    const src = getCurrentSetlist();
+    if (!song) return;
+    document.getElementById('favActiveSongTitle').textContent = `Bài đang mở: ${song.title}`;
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const box = document.getElementById('favChecklist');
+    box.innerHTML = '';
+    favs.forEach((list) => {
+      const checked = isDuplicateSongInSetlist(list, song);
+      const label = document.createElement('label');
+      label.className = 'fav-item';
+      label.innerHTML = `<input type="checkbox" ${checked ? 'checked' : ''}><span style="flex:1;">${escapeHtml(list.name)} (${list.songs.length})</span>`;
+      label.querySelector('input').addEventListener('change', async (e) => {
+        if (e.target.checked && !isDuplicateSongInSetlist(list, song)) {
+          list.songs.push(cloneSongForFavorit(song, src.name));
+        } else if (!e.target.checked) {
+          const norm = normalizeSearchText(song.title || '').trim();
+          list.songs = list.songs.filter((s) => s.id !== song.id && normalizeSearchText(s.title || '').trim() !== norm);
+        }
+        await saveAppState();
+        renderSetlistSelect();
+        if (appState.currentSetlistId === list.id) renderSongList();
+        StorageEngine.showToast(`Đã cập nhật ${list.name}`);
+      });
+      box.appendChild(label);
+    });
+    document.getElementById('favPickerOverlay').classList.add('open');
+  }
+
+  function closeQuickFavPicker() {
+    document.getElementById('favPickerOverlay').classList.remove('open');
+  }
+
+  async function createAndAddQuickFav() {
+    const inp = document.getElementById('newFavNameInput');
+    const raw = inp.value.trim();
+    if (!raw) return;
+    ensureDefaultSingerFavoritSetlist();
+    const finalName = raw.toLowerCase().includes('favorit') ? raw : `🎤 Favorit - ${raw}`;
+    const id = 'sl_fav_' + Date.now();
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    appState.setlists[id] = {
+      id, name: finalName, group: FAVORIT_GROUP_NAME,
+      songs: song ? [cloneSongForFavorit(song, getCurrentSetlist().name)] : []
+    };
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    openQuickFavPicker();
+  }
+
+  function openSingerFavoritPickerModal() {
+    favSelectedSongKeys.clear();
+    const favs = ensureDefaultSingerFavoritSetlist();
+    const all = Object.values(appState.setlists || {});
+    const targetSel = document.getElementById('fav-target-setlist-select');
+    targetSel.innerHTML = [...favs, ...all.filter((s) => !favs.some((f) => f.id === s.id))]
+      .map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)} (${s.songs.length})</option>`).join('');
+    targetSel.value = favs[0].id;
+
+    const srcSel = document.getElementById('fav-source-filter');
+    srcSel.innerHTML = '<option value="__all__">🌐 Tất cả Setlist</option>'
+      + all.map((s) => `<option value="${escapeHtml(s.id)}">${escapeHtml(s.name)}</option>`).join('');
+    document.getElementById('fav-search-input').value = '';
+    document.getElementById('fav-picker-status').textContent = '';
+    setSingerFavoritModalMode('add');
+    document.getElementById('singer-favorit-modal').classList.add('open');
+  }
+
+  function closeSingerFavoritPickerModal() {
+    document.getElementById('singer-favorit-modal').classList.remove('open');
+  }
+
+  function setSingerFavoritModalMode(mode) {
+    favModalMode = mode;
+    favSelectedSongKeys.clear();
+    document.getElementById('fav-add-action-bar').style.display = mode === 'add' ? 'flex' : 'none';
+    document.getElementById('fav-remove-action-bar').style.display = mode === 'remove' ? 'flex' : 'none';
+    document.getElementById('fav-source-filter').style.display = mode === 'add' ? '' : 'none';
+    renderSingerFavoritPickerList();
+  }
+
+  function onFavTargetSetlistChanged() {
+    favSelectedSongKeys.clear();
+    renderSingerFavoritPickerList();
+  }
+
+  async function createNewSingerFavoritSetlist() {
+    const inp = document.getElementById('fav-new-singer-name');
+    const raw = inp.value.trim();
+    if (!raw) return;
+    ensureDefaultSingerFavoritSetlist();
+    const name = raw.toLowerCase().includes('favorit') ? raw : `🎤 Favorit - ${raw}`;
+    const id = 'sl_fav_' + Date.now();
+    appState.setlists[id] = { id, name, group: FAVORIT_GROUP_NAME, songs: [] };
+    inp.value = '';
+    await saveAppState();
+    renderSetlistSelect();
+    openSingerFavoritPickerModal();
+    document.getElementById('fav-target-setlist-select').value = id;
+    renderSingerFavoritPickerList();
+  }
+
+  function renderSingerFavoritPickerList() {
+    const q = document.getElementById('fav-search-input').value.trim();
+    const qLow = q.toLowerCase();
+    const qNorm = normalizeSearchText(q);
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    const srcFilter = document.getElementById('fav-source-filter').value;
+    const box = document.getElementById('fav-songs-checklist');
+
+    const items = [];
+    if (favModalMode === 'remove' && targetSl) {
+      (targetSl.songs || []).forEach((song) => {
+        const hay = `${song.title || ''} ${song.chordRhythm || ''}`;
+        if (!q || hay.toLowerCase().includes(qLow) || normalizeSearchText(hay).includes(qNorm)) {
+          items.push({ key: `${targetSl.id}::${song.id}`, sl: targetSl, song });
+        }
+      });
+    } else {
+      Object.values(appState.setlists || {}).forEach((sl) => {
+        if (srcFilter !== '__all__' && sl.id !== srcFilter) return;
+        if (srcFilter === '__all__' && targetSl && sl.id === targetSl.id) return;
+        (sl.songs || []).forEach((song) => {
+          const hay = `${song.title || ''} ${song.chordRhythm || ''} ${sl.name || ''}`;
+          if (!q || hay.toLowerCase().includes(qLow) || normalizeSearchText(hay).includes(qNorm)) {
+            items.push({ key: `${sl.id}::${song.id}`, sl, song });
+          }
+        });
+      });
+    }
+
+    document.getElementById('fav-selected-count').textContent = String(favSelectedSongKeys.size);
+    document.getElementById('fav-remove-selected-count').textContent = String(favSelectedSongKeys.size);
+
+    box.innerHTML = items.map(({ key, sl, song }) => {
+      const checked = favSelectedSongKeys.has(key) ? 'checked' : '';
+      return `
+        <label class="fav-item">
+          <input type="checkbox" ${checked} onchange="if(this.checked) favSelectedSongKeys.add('${escapeHtml(key)}'); else favSelectedSongKeys.delete('${escapeHtml(key)}'); renderSingerFavoritPickerList();">
+          <span style="flex:1; font-size:0.86em;"><b>${escapeHtml(song.title)}</b> <small style="color:#aaa;">(${escapeHtml(sl.name)})</small></span>
+        </label>`;
+    }).join('') || '<div style="color:#888; text-align:center; padding:14px;">Không có bài phù hợp.</div>';
+  }
+
+  async function applySelectedSongsToSingerFavorit(openAfter) {
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    if (!targetSl || !favSelectedSongKeys.size) return;
+    let added = 0;
+    favSelectedSongKeys.forEach((key) => {
+      const [slId, sId] = key.split('::');
+      const src = appState.setlists[slId];
+      const orig = src && (src.songs || []).find((s) => s.id === sId);
+      if (orig && !isDuplicateSongInSetlist(targetSl, orig)) {
+        targetSl.songs.push(cloneSongForFavorit(orig, src.name));
+        added++;
+      }
+    });
+    favSelectedSongKeys.clear();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSingerFavoritPickerList();
+    document.getElementById('fav-picker-status').textContent = `✅ Đã thêm ${added} bài vào "${targetSl.name}".`;
+    if (openAfter) {
+      appState.currentSetlistId = targetSl.id;
+      closeSingerFavoritPickerModal();
+      renderSetlistSelect();
+      renderSongList();
+      if (targetSl.songs[0]) openSong(targetSl.songs[0].id);
+    }
+  }
+
+  async function removeSelectedSongsFromSingerFavorit() {
+    const targetSl = appState.setlists[document.getElementById('fav-target-setlist-select').value];
+    if (!targetSl || !favSelectedSongKeys.size) return;
+    const delIds = new Set(Array.from(favSelectedSongKeys).map((k) => k.split('::')[1]));
+    targetSl.songs = (targetSl.songs || []).filter((s) => !delIds.has(s.id));
+    favSelectedSongKeys.clear();
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    renderSingerFavoritPickerList();
+    document.getElementById('fav-picker-status').textContent = `✅ Đã lấy ${delIds.size} bài ra khỏi "${targetSl.name}".`;
+  }
+
+  function openShareSetlistsModal() {
+    const box = document.getElementById('share-setlists-checklist');
+    box.innerHTML = Object.values(appState.setlists || {}).map((sl) => `
+      <label class="fav-item">
+        <input type="checkbox" class="share-sl-checkbox" value="${escapeHtml(sl.id)}" ${sl.id === appState.currentSetlistId ? 'checked' : ''}>
+        <span style="flex:1;">${escapeHtml(sl.name)} (${sl.songs.length})</span>
+      </label>`).join('');
+    document.getElementById('share-setlists-status').textContent = '';
+    document.getElementById('share-setlists-modal').classList.add('open');
+  }
+
+  function closeShareSetlistsModal() {
+    document.getElementById('share-setlists-modal').classList.remove('open');
+  }
+
+  async function pushSelectedSetlistsToShareRoom() {
+    const checked = Array.from(document.querySelectorAll('.share-sl-checkbox:checked'));
+    const roomId = (document.getElementById('share-target-room-input').value.trim() || 'DuyHinh_Share2').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const urlVal = (document.getElementById('sb-url').value.trim() || DEFAULT_SUPABASE_CONFIG.url || '').replace(/\/$/, '');
+    const keyVal = document.getElementById('sb-key').value.trim() || DEFAULT_SUPABASE_CONFIG.key || '';
+    if (!checked.length || !urlVal || !keyVal || typeof window.supabase === 'undefined') return;
+
+    const selected = {};
+    let firstId = null;
+    checked.forEach((cb) => {
+      const sl = appState.setlists[cb.value];
+      if (sl) { selected[sl.id] = JSON.parse(JSON.stringify(sl)); if (!firstId) firstId = sl.id; }
+    });
+    const client = window.supabase.createClient(urlVal, keyVal);
+    const { error } = await client.from('setlists').upsert({
+      room_id: roomId,
+      data: {
+        currentSetlistId: firstId,
+        setlists: selected,
+        midiControls: appState.midiControls,
+        lastModifiedAt: Date.now(),
+        lastModifiedBy: getDeviceLabel()
+      },
+      updated_at: Date.now()
+    }, { onConflict: 'room_id' });
+    document.getElementById('share-setlists-status').textContent = error ? `❌ ${error.message}` : `✅ Đã đẩy ${checked.length} Setlist lên "${roomId}".`;
+  }
+
+  // ================= BACKUP / IMPORT JSON =================
+  async function exportBackup() {
+    const cleanState = JSON.parse(JSON.stringify(appState));
+    const files = {};
+    for (const sl of Object.values(cleanState.setlists || {})) {
+      for (const s of (sl.songs || [])) {
+        if (s.fileId && !files[s.fileId]) {
+          const rec = await dbGet('files', s.fileId);
+          if (rec && rec.data) {
+            files[s.fileId] = { mimeType: rec.mimeType || 'application/octet-stream', base64: StorageEngine._bufferToBase64(rec.data) };
+          }
+        }
+      }
+    }
+    const blob = new Blob([JSON.stringify({ appState: cleanState, files })], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Genos2_Backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { a.remove(); URL.revokeObjectURL(url); }, 3000);
+  }
+
+  document.getElementById('import-input').addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      if (!parsed.appState || !parsed.appState.setlists) throw new Error('File không hợp lệ');
+      for (const [fId, fObj] of Object.entries(parsed.files || {})) {
+        if (fObj && fObj.base64) {
+          await dbPut('files', fId, { data: StorageEngine._base64ToBuffer(fObj.base64), mimeType: fObj.mimeType || 'application/octet-stream' });
+        }
+      }
+      appState = parsed.appState;
+      await saveAppState({ syncCloud: true, touchTimestamp: true });
+      renderSetlistSelect();
+      renderSongList();
+      StorageEngine.showToast('Khôi phục & đồng bộ dữ liệu thành công.');
+    } catch (err) {
+      StorageEngine.showToast('Lỗi Import: ' + err.message, 'error');
+    }
+    e.target.value = '';
+  });
+
+  // ================= MIDI =================
+  let activeMidiAccess = null;
+  function setMidiStatus(text, color = '#4caf50') {
+    const el = document.getElementById('midi-status-text');
+    if (el) { el.textContent = text; el.style.color = color; }
+  }
+  function updatePedalTagsUI() {
+    const mc = appState.midiControls || {};
+    document.getElementById('pedal-prev-tag').textContent = mc.prev || 'Trống';
+    document.getElementById('pedal-next-tag').textContent = mc.next || 'Trống';
+  }
+  async function clearPedalMidi(which) {
+    appState.midiControls = appState.midiControls || { prev: null, next: null };
+    appState.midiControls[which] = null;
+    updatePedalTagsUI();
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
+  }
+  async function clearActiveSongMidi() {
+    const song = getCurrentSetlist().songs.find((s) => s.id === activeSongId);
+    if (!song) return;
+    song.midi = null;
+    renderSongList();
+    await saveAppState({ syncCloud: false, touchTimestamp: false });
+  }
+  function toggleLearn(mode) {
+    learnMode = learnMode === mode ? null : mode;
+    document.getElementById('learn-song-btn').classList.toggle('learn-active', learnMode === 'song');
+    document.getElementById('learn-prev-btn').classList.toggle('learn-active', learnMode === 'prev');
+    document.getElementById('learn-next-btn').classList.toggle('learn-active', learnMode === 'next');
+  }
+  function bindMidiInputs(access) {
+    let count = 0;
+    const names = [];
+    access.inputs.forEach((inp) => {
+      count++;
+      names.push(inp.name || `Port ${count}`);
+      inp.onmidimessage = handleMIDIMessage;
+    });
+    setMidiStatus(count ? `✅ MIDI (${count}): ${names.join(', ')}` : '⚠️ Không thấy cổng MIDI', count ? '#4caf50' : '#ffb74d');
+  }
+  function initMIDI() {
+    if (typeof navigator.requestMIDIAccess !== 'function') {
+      setMidiStatus('ℹ️ Trình duyệt này không hỗ trợ WebMIDI', '#aaa');
+      return;
+    }
+    navigator.requestMIDIAccess().then((acc) => {
+      activeMidiAccess = acc;
+      bindMidiInputs(acc);
+      acc.onstatechange = () => bindMidiInputs(acc);
+    }).catch(() => setMidiStatus('⚠️ Không thể mở WebMIDI', '#ffb74d'));
+  }
+  async function handleMIDIMessage(msg) {
+    const d = msg && msg.data;
+    if (!d || d.length < 2 || d[0] >= 0xf0) return;
+    const cmd = d[0] & 0xf0;
+    const valid = cmd === 0xc0 || ((cmd === 0xb0 || cmd === 0x90) && (d[2] || 0) > 0);
+    if (!valid) return;
+    const sig = `${cmd.toString(16)}_${d[1]}`;
+    if (learnMode) {
+      if (learnMode === 'song' && activeSongId) {
+        const s = getCurrentSetlist().songs.find((x) => x.id === activeSongId);
+        if (s) s.midi = sig;
+        renderSongList();
+      } else if (learnMode === 'prev') appState.midiControls.prev = sig;
+      else if (learnMode === 'next') appState.midiControls.next = sig;
+      await saveAppState({ syncCloud: false, touchTimestamp: false });
+      updatePedalTagsUI();
+      toggleLearn(null);
+      return;
+    }
+    if (appState.midiControls.prev === sig) changePage(-1);
+    else if (appState.midiControls.next === sig) changePage(1);
+    else {
+      const m = getCurrentSetlist().songs.find((s) => s.midi === sig);
+      if (m) openSong(m.id);
+    }
+  }
+
+  // ================= SUPABASE CLOUD SYNC (CHỐNG GHI ĐÈ & ĐỒNG BỘ 2 CHIỀU) =================
+  function updateCloudBadge(text, color = '#a5d6a7') {
+    const el = document.getElementById('cloud-status-badge');
+    if (el) { el.textContent = text; el.style.color = color; }
+  }
+
+  function loadSupabaseSettingsUI() {
+    const base = appState.supabaseConfig || {};
+    const cfg = {
+      roomId: base.roomId || DEFAULT_SUPABASE_CONFIG.roomId || 'Duy_Hinh',
+      url: base.url || DEFAULT_SUPABASE_CONFIG.url || '',
+      key: base.key || DEFAULT_SUPABASE_CONFIG.key || ''
+    };
+    document.getElementById('sb-room-id').value = cfg.roomId;
+    document.getElementById('sb-url').value = cfg.url;
+    document.getElementById('sb-key').value = cfg.key;
+    updateCloudLastSyncInfo();
+    if (cfg.url && cfg.key) connectAndSyncSupabase(false);
+  }
+
+  function mergeSetlistsSafely(localState, remoteData) {
+    const mergedGroups = Array.from(new Set([
+      ...(Array.isArray(localState.setlistGroups) ? localState.setlistGroups : []),
+      ...(Array.isArray(remoteData.setlistGroups) ? remoteData.setlistGroups : []),
+      ...PRESET_SETLIST_GROUPS
+    ]));
+
+    const mergedSetlists = {};
+    const localLists = localState.setlists || {};
+    const remoteLists = remoteData.setlists || {};
+    const allIds = new Set([...Object.keys(localLists), ...Object.keys(remoteLists)]);
+
+    allIds.forEach((slId) => {
+      const lSl = localLists[slId];
+      const rSl = remoteLists[slId];
+      if (rSl && !lSl) {
+        mergedSetlists[slId] = JSON.parse(JSON.stringify(rSl));
+      } else if (lSl && !rSl) {
+        mergedSetlists[slId] = JSON.parse(JSON.stringify(lSl));
+      } else if (lSl && rSl) {
+        // Hợp nhất danh sách bài hát theo song.id hoặc tiêu đề để không mất dữ liệu từ bất kỳ máy nào
+        const baseSl = JSON.parse(JSON.stringify(rSl));
+        const seenIds = new Set((baseSl.songs || []).map((s) => s.id));
+        (lSl.songs || []).forEach((ls) => {
+          if (!seenIds.has(ls.id)) {
+            baseSl.songs.push(JSON.parse(JSON.stringify(ls)));
+            seenIds.add(ls.id);
+          } else {
+            // Giữ lại cloudPath nếu một trong hai bên đã upload lên Storage
+            const target = baseSl.songs.find((x) => x.id === ls.id);
+            if (target && !target.cloudPath && ls.cloudPath) target.cloudPath = ls.cloudPath;
+          }
+        });
+        mergedSetlists[slId] = baseSl;
+      }
+    });
+
+    return {
+      ...localState,
+      currentSetlistId: mergedSetlists[localState.currentSetlistId]
+        ? localState.currentSetlistId
+        : (remoteData.currentSetlistId || Object.keys(mergedSetlists)[0] || 'default'),
+      setlistGroups: mergedGroups,
+      setlists: mergedSetlists,
+      midiControls: remoteData.midiControls || localState.midiControls
+    };
+  }
+
+  async function connectAndSyncSupabase(showAlert = false) {
+    const roomVal = document.getElementById('sb-room-id').value.trim() || 'Duy_Hinh';
+    const urlVal = document.getElementById('sb-url').value.trim().replace(/\/$/, '');
+    const keyVal = document.getElementById('sb-key').value.trim();
+    if (!urlVal || !keyVal || typeof window.supabase === 'undefined') {
+      updateCloudBadge('Chưa cấu hình', '#ffb74d');
+      return false;
+    }
+    try {
+      sbClient = window.supabase.createClient(urlVal, keyVal);
+      sbEnabled = true;
+      sbRoomId = roomVal.replace(/[^a-zA-Z0-9_-]/g, '_') || 'Duy_Hinh';
+      appState.supabaseConfig = { url: urlVal, key: keyVal, roomId: roomVal };
+      await saveAppState({ syncCloud: false, silent: true, touchTimestamp: false });
+      updateCloudBadge('Đã kết nối', '#4caf50');
+      await smartSyncWithSupabase(showAlert);
+      return true;
+    } catch (err) {
+      sbEnabled = false;
+      updateCloudBadge('Lỗi kết nối', '#ff5252');
+      if (showAlert) StorageEngine.showToast('Lỗi Supabase: ' + err.message, 'error');
+      return false;
+    }
+  }
+
+  async function smartSyncWithSupabase(showToastMsg = false) {
+    if (!sbEnabled || !sbClient || isPullingCloud) return;
+    isPullingCloud = true;
+    try {
+      updateCloudBadge('Đang đồng bộ...', '#ffd54f');
+      const { data: row, error } = await sbClient
+        .from('setlists')
+        .select('data, updated_at')
+        .eq('room_id', sbRoomId)
+        .maybeSingle();
+
+      if (error) throw error;
+
+      const localSongsCount = countTotalSongsInState(appState);
+      const localTs = Number(appState.lastModifiedAt || 0);
+
+      if (!row || !row.data || !row.data.setlists) {
+        // Cloud chưa có dữ liệu -> đẩy máy này lên nếu máy này có bài
+        if (localSongsCount > 0 || Object.keys(appState.setlists || {}).length > 1) {
+          await pushStateToSupabase(showToastMsg);
+        } else {
+          updateCloudBadge('Sẵn sàng (Cloud trống)', '#a5d6a7');
+        }
+        return;
+      }
+
+      const remoteData = row.data;
+      const remoteTs = Number(remoteData.lastModifiedAt || row.updated_at || 0);
+      const remoteSongsCount = countTotalSongsInState(remoteData);
+      cloudRemoteUpdatedAt = remoteTs;
+
+      // Trường hợp 1: Máy này (vd: iPad mới mở / vừa bị Safari xóa cache) chưa có bài nhưng Cloud có bài -> Tải từ Cloud về
+      if (localSongsCount === 0 && remoteSongsCount > 0) {
+        await applyRemoteStateToLocal(remoteData, remoteTs);
+        updateCloudBadge('Đã tải từ Cloud', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast(`☁️ Đã tải ${remoteSongsCount} bài từ Cloud về ${getDeviceLabel()}.`);
+        return;
+      }
+
+      // Trường hợp 2: Máy này có chỉnh sửa mới hơn Cloud -> Đẩy máy này lên Cloud
+      if (localTs > remoteTs + 1500) {
+        await pushStateToSupabase(showToastMsg);
+        return;
+      }
+
+      // Trường hợp 3: Cloud mới hơn máy này -> Cập nhật từ Cloud về máy này
+      if (remoteTs > localTs + 1500) {
+        await applyRemoteStateToLocal(remoteData, remoteTs);
+        updateCloudBadge('Đã đồng bộ', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast(`☁️ Đã cập nhật bản mới nhất từ ${remoteData.lastModifiedBy || 'Cloud'}.`);
+        return;
+      }
+
+      // Trường hợp 4: Hai bên ngang thời điểm nhưng số bài lệch nhau -> Hợp nhất an toàn
+      if (localSongsCount !== remoteSongsCount) {
+        const keepCfg = appState.supabaseConfig;
+        appState = mergeSetlistsSafely(appState, remoteData);
+        appState.supabaseConfig = keepCfg;
+        await saveAppState({ syncCloud: true, silent: true, touchTimestamp: true });
+        renderSetlistSelect();
+        renderSongList();
+        updateCloudBadge('Đã hợp nhất', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast('☁️ Đã hợp nhất danh sách giữa PC và iPad.');
+        return;
+      }
+
+      updateCloudBadge('Đã đồng bộ', '#4caf50');
+      updateCloudLastSyncInfo();
+      if (showToastMsg) StorageEngine.showToast('☁️ Dữ liệu PC và iPad đã khớp nhau.');
+    } catch (err) {
+      updateCloudBadge('Lỗi đồng bộ', '#ffb74d');
+      if (showToastMsg) StorageEngine.showToast('Lỗi đồng bộ Cloud: ' + err.message, 'error');
+    } finally {
+      isPullingCloud = false;
+    }
+  }
+
+  async function applyRemoteStateToLocal(remoteData, remoteTs) {
+    const keepCfg = appState.supabaseConfig;
+    appState = {
+      ...appState,
+      currentSetlistId: remoteData.currentSetlistId || appState.currentSetlistId,
+      setlistGroups: remoteData.setlistGroups || appState.setlistGroups,
+      setlists: remoteData.setlists,
+      midiControls: remoteData.midiControls || appState.midiControls,
+      supabaseConfig: keepCfg,
+      lastModifiedAt: remoteTs || Date.now(),
+      lastModifiedBy: remoteData.lastModifiedBy || 'Cloud'
+    };
+    ensureSetlistGroupsInitialized();
+    await dbPut('state', 'appState', appState);
+    renderSetlistSelect();
+    renderSongList();
+    updatePedalTagsUI();
+    updateCloudLastSyncInfo();
+  }
+
+  async function pushStateToSupabase(showToastMsg = false) {
+    if (!sbEnabled || !sbClient) return;
+    try {
+      updateCloudBadge('Đang đẩy lên...', '#ffd54f');
+      const nowTs = appState.lastModifiedAt || Date.now();
+      appState.lastModifiedAt = nowTs;
+      appState.lastModifiedBy = getDeviceLabel();
+
+      const payload = {
+        currentSetlistId: appState.currentSetlistId,
+        setlistGroups: appState.setlistGroups,
+        setlists: appState.setlists,
+        midiControls: appState.midiControls,
+        lastModifiedAt: nowTs,
+        lastModifiedBy: appState.lastModifiedBy
+      };
+      const { error } = await sbClient.from('setlists').upsert({
+        room_id: sbRoomId,
+        data: payload,
+        updated_at: nowTs
+      }, { onConflict: 'room_id' });
+      if (error) throw error;
+      cloudRemoteUpdatedAt = nowTs;
+      updateCloudBadge('Đã đồng bộ', '#4caf50');
+      updateCloudLastSyncInfo();
+      if (showToastMsg) StorageEngine.showToast(`⬆ Đã đẩy ${countTotalSongsInState(appState)} bài từ ${getDeviceLabel()} lên Cloud.`);
+    } catch (err) {
+      updateCloudBadge('Lỗi lưu DB', '#ffb74d');
+      if (showToastMsg) StorageEngine.showToast('Lỗi đẩy lên Supabase: ' + err.message, 'error');
+    }
+  }
+
+  async function forcePushLocalToSupabase() {
+    if (!sbEnabled) {
+      const ok = await connectAndSyncSupabase(false);
+      if (!ok) return;
+    }
+    appState.lastModifiedAt = Date.now();
+    appState.lastModifiedBy = getDeviceLabel();
+    await dbPut('state', 'appState', appState);
+    await pushStateToSupabase(true);
+  }
+
+  async function syncNowSmart() {
+    if (!sbEnabled) {
+      await connectAndSyncSupabase(true);
+    } else {
+      await smartSyncWithSupabase(true);
+    }
+  }
+
+  async function uploadFileToSupabaseStorage(fileId, arrayBuffer, mimeType, ext = 'pdf') {
+    if (!sbEnabled || !sbClient) return null;
+    try {
+      const path = `${sbRoomId}/${fileId}.${ext}`;
+      const { error } = await sbClient.storage.from('sheets').upload(
+        path,
+        new Blob([arrayBuffer], { type: mimeType }),
+        { contentType: mimeType, upsert: true }
+      );
+      return error ? null : path;
+    } catch (_) { return null; }
+  }
+
+  async function syncAllMissingFilesToCloud() {
+    if (!sbEnabled || !sbClient) {
+      StorageEngine.showToast('Chưa kết nối Supabase Cloud.', 'warn');
+      return;
+    }
+    let uploaded = 0;
+    let failed = 0;
+    for (const sl of Object.values(appState.setlists || {})) {
+      for (const song of (sl.songs || [])) {
+        if (!song.fileId || song.cloudPath) continue;
+        const rec = await dbGet('files', song.fileId);
+        if (!rec || !rec.data) continue;
+        const ext = song.type === 'pdf' ? 'pdf' : (song.type === 'txt' ? 'txt' : 'jpg');
+        const mime = rec.mimeType || (song.type === 'pdf' ? 'application/pdf' : 'image/jpeg');
+        const p = await uploadFileToSupabaseStorage(song.fileId, rec.data, mime, ext);
+        if (p) { song.cloudPath = p; uploaded++; }
+        else failed++;
+      }
+    }
+    if (uploaded > 0) await saveAppState({ syncCloud: true, silent: true });
+    if (failed > 0) {
+      StorageEngine.showToast(`Đã đẩy ${uploaded} file, lỗi ${failed} file (kiểm tra bucket 'sheets' trên Supabase).`, 'warn');
+    } else {
+      StorageEngine.showToast(uploaded > 0 ? `☁️ Đã đẩy ${uploaded} file PDF/JPG lên Cloud.` : 'Tất cả file trên máy này đã có trên Cloud.');
+    }
+  }
+
+  async function downloadFileFromSupabaseStorage(song) {
+    if (!sbEnabled || !sbClient) return null;
+    const ext = song.type === 'pdf' ? 'pdf' : (song.type === 'txt' ? 'txt' : 'jpg');
+    const path = song.cloudPath || `${sbRoomId}/${song.fileId}.${ext}`;
+    try {
+      const { data, error } = await sbClient.storage.from('sheets').download(path);
+      if (error || !data) return null;
+      const buf = await data.arrayBuffer();
+      const mimeType = song.type === 'pdf'
+        ? 'application/pdf'
+        : (song.type === 'txt' ? 'text/plain' : (data.type || 'image/jpeg'));
+      const rec = { data: buf, mimeType };
+      if (song.fileId) await dbPut('files', song.fileId, rec);
+      return rec;
+    } catch (_) { return null; }
+  }
+
+  async function pullFromSupabase(showAlert = false, forceOverwrite = false) {
+    if (!sbEnabled || !sbClient) {
+      const ok = await connectAndSyncSupabase(false);
+      if (!ok) return;
+    }
+    if (!forceOverwrite) {
+      await smartSyncWithSupabase(showAlert);
+      return;
+    }
+    try {
+      updateCloudBadge('Đang tải...', '#ffd54f');
+      const { data: row, error } = await sbClient.from('setlists').select('data, updated_at').eq('room_id', sbRoomId).maybeSingle();
+      if (error) throw error;
+      if (row && row.data && row.data.setlists) {
+        const remoteTs = Number(row.data.lastModifiedAt || row.updated_at || Date.now());
+        cloudRemoteUpdatedAt = remoteTs;
+        await applyRemoteStateToLocal(row.data, remoteTs);
+        updateCloudBadge('Đã tải từ Cloud', '#4caf50');
+        if (showAlert) StorageEngine.showToast(`⬇ Đã tải ${countTotalSongsInState(appState)} bài từ Cloud về ${getDeviceLabel()}.`);
+      } else {
+        updateCloudBadge('Cloud trống', '#ffb74d');
+        if (showAlert) StorageEngine.showToast('Phòng Cloud hiện chưa có dữ liệu.', 'warn');
+      }
+    } catch (err) {
+      updateCloudBadge('Lỗi tải Cloud', '#ffb74d');
+      if (showAlert) StorageEngine.showToast('Lỗi tải Cloud: ' + err.message, 'error');
+    }
+  }
+
+  // Tự động kiểm tra đồng bộ lại khi iPad mở lại app từ nền (visibilitychange / focus)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && sbEnabled) {
+      smartSyncWithSupabase(false);
+    }
+  });
+  window.addEventListener('focus', () => {
+    if (sbEnabled) smartSyncWithSupabase(false);
+  });
+
+  // ================= KHỞI ĐỘNG =================
+  window.addEventListener('DOMContentLoaded', async () => {
+    try {
+      await StorageEngine.init();
+      const saved = await dbGet('state', 'appState');
+      if (saved && saved.setlists) {
+        appState = saved;
+      }
+      ensureSetlistGroupsInitialized();
+      renderSetlistSelect();
+      renderSongList();
+      updatePedalTagsUI();
+      initMIDI();
+      loadSupabaseSettingsUI();
+    } catch (err) {
+      StorageEngine.showToast('Lỗi khởi tạo: ' + err.message, 'error');
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.key === 'ArrowRight' || e.key === 'PageDown') changePage(1);
+      if (e.key === 'ArrowLeft' || e.key === 'PageUp') changePage(-1);
+    });
+  });
+</script>
+
+<script>
+  // ================= PHẦN 1: LƯU SHEET NOTE (VẼ / GHI CHÚ TRÊN PDF & ẢNH) =================
+  let sheetDrawMode = false;
+  let sheetNoteTool = 'pen';
+  let sheetNoteColor = '#ff1744';
+  let isDrawingStroke = false;
+  let activeOverlayCanvas = null;
+  let activeOverlayCtx = null;
+  let strokeHistory = [];
+
+  function toggleSheetNoteToolbar() {
+    const bar = document.getElementById('sheet-note-toolbar');
+    const isOpen = bar.classList.toggle('open');
+    document.getElementById('sheet-note-toggle-btn').classList.toggle('active-btn', isOpen);
+    if (!isOpen && sheetDrawMode) toggleSheetDrawMode(false);
+    attachSheetNoteOverlay();
+  }
+
+  function toggleSheetDrawMode(forceState = null) {
+    sheetDrawMode = forceState !== null ? forceState : !sheetDrawMode;
+    const btn = document.getElementById('sn-draw-btn');
+    btn.textContent = sheetDrawMode ? '✋ Đang vẽ (Bấm để tắt)' : '🖊 Bật bút vẽ';
+    btn.classList.toggle('active-btn', sheetDrawMode);
+    if (activeOverlayCanvas) {
+      activeOverlayCanvas.classList.toggle('drawing-active', sheetDrawMode);
+    }
+  }
+
+  function setSheetNoteTool(tool) {
+    sheetNoteTool = tool;
+    document.getElementById('sn-tool-pen').className = tool === 'pen' ? 'active-btn' : 'secondary';
+    document.getElementById('sn-tool-hi').className = tool === 'highlighter' ? 'active-btn' : 'secondary';
+    document.getElementById('sn-tool-eraser').className = tool === 'eraser' ? 'active-btn' : 'secondary';
+  }
+
+  function setSheetNoteColor(color, el) {
+    sheetNoteColor = color;
+    document.querySelectorAll('.pen-swatch').forEach(b => b.classList.remove('active'));
+    if (el) el.classList.add('active');
+    if (sheetNoteTool === 'eraser') setSheetNoteTool('pen');
+  }
+
+  function getActiveSongObj() {
+    const sl = getCurrentSetlist();
+    return sl ? sl.songs.find(s => s.id === activeSongId) : null;
+  }
+
+  function attachSheetNoteOverlay() {
+    const wrapper = document.getElementById('content-wrapper');
+    const song = getActiveSongObj();
+    if (!wrapper || !song || (song.type !== 'pdf' && song.type !== 'image')) return;
+
+    const targetMedia = wrapper.querySelector('canvas:not(.sheet-note-overlay), img.sheet-img');
+    if (!targetMedia) return;
+
+    let stage = wrapper.querySelector('.sheet-stage-wrap');
+    if (!stage) {
+      stage = document.createElement('div');
+      stage.className = 'sheet-stage-wrap';
+      targetMedia.parentNode.insertBefore(stage, targetMedia);
+      stage.appendChild(targetMedia);
+    }
+
+    let overlay = stage.querySelector('.sheet-note-overlay');
+    if (!overlay) {
+      overlay = document.createElement('canvas');
+      overlay.className = 'sheet-note-overlay';
+      stage.appendChild(overlay);
+      bindOverlayDrawingEvents(overlay);
+    }
+
+    const w = targetMedia.clientWidth || targetMedia.width || 800;
+    const h = targetMedia.clientHeight || targetMedia.height || 1100;
+    overlay.width = w;
+    overlay.height = h;
+    overlay.classList.toggle('drawing-active', sheetDrawMode);
+
+    activeOverlayCanvas = overlay;
+    activeOverlayCtx = overlay.getContext('2d');
+    strokeHistory = [];
+
+    const pageKey = song.type === 'pdf' ? String(currentPageNum) : '1';
+    const savedDataUrl = song.sheetAnnotations && song.sheetAnnotations[pageKey];
+    if (savedDataUrl) {
+      const img = new Image();
+      img.onload = () => {
+        activeOverlayCtx.clearRect(0, 0, overlay.width, overlay.height);
+        activeOverlayCtx.drawImage(img, 0, 0, overlay.width, overlay.height);
+      };
+      img.src = savedDataUrl;
+    }
+  }
+
+  function bindOverlayDrawingEvents(canvas) {
+    const getPos = (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: (clientX - rect.left) * (canvas.width / rect.width),
+        y: (clientY - rect.top) * (canvas.height / rect.height)
+      };
+    };
+
+    const start = (e) => {
+      if (!sheetDrawMode) return;
+      e.preventDefault();
+      isDrawingStroke = true;
+      strokeHistory.push(canvas.toDataURL('image/png'));
+      if (strokeHistory.length > 20) strokeHistory.shift();
+
+      const ctx = canvas.getContext('2d');
+      const pos = getPos(e);
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+
+      const widthVal = parseInt(document.getElementById('sn-line-width').value || '4', 10);
+      if (sheetNoteTool === 'eraser') {
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.globalAlpha = 1;
+        ctx.lineWidth = widthVal * 3;
+      } else if (sheetNoteTool === 'highlighter') {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 0.32;
+        ctx.strokeStyle = sheetNoteColor;
+        ctx.lineWidth = Math.max(widthVal * 3, 14);
+      } else {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = sheetNoteColor;
+        ctx.lineWidth = widthVal;
+      }
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+    };
+
+    const move = (e) => {
+      if (!isDrawingStroke || !sheetDrawMode) return;
+      e.preventDefault();
+      const ctx = canvas.getContext('2d');
+      const pos = getPos(e);
+      ctx.lineTo(pos.x, pos.y);
+      ctx.stroke();
+    };
+
+    const end = async () => {
+      if (!isDrawingStroke) return;
+      isDrawingStroke = false;
+      await saveCurrentSheetNote(false);
+    };
+
+    canvas.addEventListener('pointerdown', start);
+    canvas.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+  }
+
+  function undoSheetNoteStroke() {
+    if (!activeOverlayCanvas || !strokeHistory.length) return;
+    const prevUrl = strokeHistory.pop();
+    const img = new Image();
+    img.onload = async () => {
+      activeOverlayCtx.globalCompositeOperation = 'source-over';
+      activeOverlayCtx.globalAlpha = 1;
+      activeOverlayCtx.clearRect(0, 0, activeOverlayCanvas.width, activeOverlayCanvas.height);
+      activeOverlayCtx.drawImage(img, 0, 0);
+      await saveCurrentSheetNote(false);
+    };
+    img.src = prevUrl;
+  }
+
+  async function clearCurrentPageSheetNote() {
+    if (!activeOverlayCanvas) return;
+    strokeHistory.push(activeOverlayCanvas.toDataURL('image/png'));
+    activeOverlayCtx.clearRect(0, 0, activeOverlayCanvas.width, activeOverlayCanvas.height);
+    const song = getActiveSongObj();
+    if (song && song.sheetAnnotations) {
+      const pageKey = song.type === 'pdf' ? String(currentPageNum) : '1';
+      delete song.sheetAnnotations[pageKey];
+      await saveAppState({ syncCloud: true, silent: true });
+    }
+    StorageEngine.showToast('Đã xóa ghi chú vẽ trên trang này.');
+  }
+
+  async function saveCurrentSheetNote(notify = true) {
+    const song = getActiveSongObj();
+    if (!song || !activeOverlayCanvas) return;
+    song.sheetAnnotations = song.sheetAnnotations || {};
+    const pageKey = song.type === 'pdf' ? String(currentPageNum) : '1';
+    song.sheetAnnotations[pageKey] = activeOverlayCanvas.toDataURL('image/png');
+    await saveAppState({ syncCloud: true, silent: !notify });
+    if (notify) StorageEngine.showToast('💾 Đã lưu Sheet Note lên bài hát & Cloud.');
+  }
+
+  const _origRenderPdfPage = renderPdfPage;
+  renderPdfPage = async function(num) {
+    await _origRenderPdfPage(num);
+    setTimeout(attachSheetNoteOverlay, 60);
+  };
+  const _origOpenSong = openSong;
+  openSong = async function(songId) {
+    await _origOpenSong(songId);
+    setTimeout(attachSheetNoteOverlay, 120);
+  };
+
+  // ================= PHẦN 2: CHUYỂN ĐỔI SHEET PDF <-> HỢP ÂM TEXT =================
+  function openPdfTextConverterModal() {
+    document.getElementById('pdf-text-conv-modal').classList.add('open');
+    const song = getActiveSongObj();
+    if (song && (song.type === 'chord' || song.type === 'txt')) {
+      switchConvTab('txt2pdf');
+      loadActiveChordIntoPdfConv();
+    } else {
+      switchConvTab('pdf2txt');
+      if (song && song.type === 'pdf') extractTextFromActivePdf();
+    }
+  }
+
+  function closePdfTextConverterModal() {
+    document.getElementById('pdf-text-conv-modal').classList.remove('open');
+  }
+
+  function switchConvTab(tab) {
+    const isPdf2Txt = tab === 'pdf2txt';
+    document.getElementById('conv-panel-pdf2txt').style.display = isPdf2Txt ? 'flex' : 'none';
+    document.getElementById('conv-panel-txt2pdf').style.display = isPdf2Txt ? 'none' : 'flex';
+    document.getElementById('conv-tab-pdf2txt').className = isPdf2Txt ? 'active-btn' : 'secondary';
+    document.getElementById('conv-tab-txt2pdf').className = !isPdf2Txt ? 'active-btn' : 'secondary';
+  }
+
+  async function extractLinesFromPdfDoc(pdfDoc) {
+    const outPages = [];
+    for (let p = 1; p <= pdfDoc.numPages; p++) {
+      const page = await pdfDoc.getPage(p);
+      const tc = await page.getTextContent();
+      const rows = [];
+      tc.items.forEach((it) => {
+        const str = it.str || '';
+        if (!str.trim()) return;
+        const y = Math.round(it.transform[5] / 4) * 4;
+        const x = it.transform[4];
+        let row = rows.find(r => Math.abs(r.y - y) <= 4);
+        if (!row) { row = { y, items: [] }; rows.push(row); }
+        row.items.push({ x, str });
+      });
+      rows.sort((a, b) => b.y - a.y);
+      const pageLines = rows.map(r => {
+        r.items.sort((a, b) => a.x - b.x);
+        return r.items.map(i => i.str).join(' ').replace(/\s{2,}/g, ' ').trim();
+      });
+      outPages.push(pageLines.join('\n'));
+    }
+    return outPages.join('\n\n--- Trang tiếp ---\n\n').trim();
+  }
+
+  async function extractTextFromActivePdf() {
+    const song = getActiveSongObj();
+    if (!song || song.type !== 'pdf' || !currentPdfDoc) {
+      StorageEngine.showToast('Hãy mở một bài PDF trước hoặc chọn file PDF bên cạnh.', 'warn');
+      return;
+    }
+    document.getElementById('conv-out-title').value = song.title + ' (Hợp âm)';
+    document.getElementById('conv-out-rhythm').value = (song.notes && song.notes.style) || song.chordRhythm || '';
+    document.getElementById('conv-extracted-text').value = '⏳ Đang trích xuất nội dung từ PDF...';
+    const text = await extractLinesFromPdfDoc(currentPdfDoc);
+    document.getElementById('conv-extracted-text').value = text || '(PDF này dạng ảnh scan nên không có lớp chữ sẵn — bạn có thể gõ hợp âm vào đây để lưu).';
+  }
+
+  async function extractTextFromUploadedPdf(inputEl) {
+    const file = inputEl.files && inputEl.files[0];
+    if (!file) return;
+    document.getElementById('conv-out-title').value = file.name.replace(/\.[^/.]+$/, '');
+    document.getElementById('conv-extracted-text').value = '⏳ Đang đọc file PDF...';
+    try {
+      const buf = await file.arrayBuffer();
+      const pdfDoc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const text = await extractLinesFromPdfDoc(pdfDoc);
+      document.getElementById('conv-extracted-text').value = text || '(Không tìm thấy lớp text trong PDF scan).';
+    } catch (err) {
+      document.getElementById('conv-extracted-text').value = 'Lỗi đọc PDF: ' + err.message;
+    }
+    inputEl.value = '';
+  }
+
+  function autoWrapChordsInConverter() {
+    const ta = document.getElementById('conv-extracted-text');
+    ta.value = ta.value.replace(/(^|\s)([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)(?=\s|$)/g, '$1[$2]');
+    StorageEngine.showToast('✨ Đã tự động bọc [Hợp Âm] để hỗ trợ dịch tông.');
+  }
+
+  async function saveConvertedTextAsChordSheet() {
+    const title = document.getElementById('conv-out-title').value.trim() || 'Sheet Hợp Âm Chuyển Đổi';
+    const chordKey = document.getElementById('conv-out-key').value.trim();
+    const chordRhythm = document.getElementById('conv-out-rhythm').value.trim();
+    const chordText = document.getElementById('conv-extracted-text').value;
+    if (!chordText.trim()) return;
+
+    const sl = getCurrentSetlist();
+    const newId = 'song_' + Date.now();
+    sl.songs.push({
+      id: newId,
+      title,
+      type: 'chord',
+      chordKey,
+      chordRhythm,
+      chordText,
+      midi: null,
+      notes: { style: chordRhythm, bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: chordKey ? `Tông: ${chordKey}` : '' }
+    });
+    await saveAppState();
+    closePdfTextConverterModal();
+    renderSetlistSelect();
+    renderSongList();
+    openSong(newId);
+    StorageEngine.showToast(`✅ Đã lưu "${title}" dạng Hợp Âm Text!`);
+  }
+
+  function loadActiveChordIntoPdfConv() {
+    const song = getActiveSongObj();
+    if (!song || (song.type !== 'chord' && song.type !== 'txt')) {
+      StorageEngine.showToast('Hãy mở một bài Hợp Âm / TXT trước.', 'warn');
+      return;
+    }
+    document.getElementById('conv-pdf-title').value = song.title || '';
+    const parts = [];
+    if (song.chordKey) parts.push(`Tong: ${transposeChordName(song.chordKey, currentTranspose)}`);
+    if (song.chordRhythm) parts.push(`Dieu: ${song.chordRhythm}`);
+    document.getElementById('conv-pdf-meta').value = parts.join(' | ');
+    document.getElementById('conv-source-chord-text').value = song.chordText || '';
+  }
+
+  function removeVietnameseDiacriticsForPdf(str) {
+    return String(str || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D');
+  }
+
+  async function exportChordTextToPdf(saveToSetlist = false) {
+    if (!window.jspdf || !window.jspdf.jsPDF) {
+      StorageEngine.showToast('Thư viện jsPDF chưa tải xong, kiểm tra kết nối mạng.', 'error');
+      return;
+    }
+    const rawTitle = document.getElementById('conv-pdf-title').value.trim() || 'Sheet_Hop_Am';
+    const rawMeta = document.getElementById('conv-pdf-meta').value.trim();
+    const rawBody = document.getElementById('conv-source-chord-text').value;
+    const fontSize = parseInt(document.getElementById('conv-pdf-fontsize').value || '13', 10);
+    if (!rawBody.trim()) return;
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 42;
+    let y = 52;
+
+    doc.setFont('courier', 'bold');
+    doc.setFontSize(18);
+    doc.text(removeVietnameseDiacriticsForPdf(rawTitle), margin, y);
+    y += 20;
+
+    if (rawMeta) {
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(11);
+      doc.text(removeVietnameseDiacriticsForPdf(rawMeta), margin, y);
+      y += 18;
+    }
+
+    doc.setDrawColor(160);
+    doc.line(margin, y, pageW - margin, y);
+    y += 22;
+
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(fontSize);
+    const lineHeight = fontSize * 1.48;
+
+    const cleanBody = removeVietnameseDiacriticsForPdf(rawBody);
+    cleanBody.split(/\r?\n/).forEach((line) => {
+      const wrapped = doc.splitTextToSize(line || ' ', pageW - margin * 2);
+      wrapped.forEach((wLine) => {
+        if (y > pageH - margin) {
+          doc.addPage();
+          y = margin;
+        }
+        doc.text(wLine, margin, y);
+        y += lineHeight;
+      });
+    });
+
+    if (!saveToSetlist) {
+      doc.save(`${rawTitle.replace(/[^\w\s-]/g, '_')}.pdf`);
+      StorageEngine.showToast('⬇ Đã xuất và tải file PDF về máy.');
+      return;
+    }
+
+    const pdfArrayBuffer = doc.output('arraybuffer');
+    const fileId = 'file_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    const songId = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    await dbPut('files', fileId, { data: pdfArrayBuffer, mimeType: 'application/pdf' });
+
+    let cloudPath = null;
+    if (sbEnabled) {
+      cloudPath = await uploadFileToSupabaseStorage(fileId, pdfArrayBuffer, 'application/pdf', 'pdf');
+    }
+
+    const sl = getCurrentSetlist();
+    sl.songs.push({
+      id: songId,
+      title: rawTitle + ' (PDF)',
+      type: 'pdf',
+      fileId,
+      cloudPath,
+      midi: null,
+      notes: { style: '', bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '', reg: '', tempo: '', memo: rawMeta }
+    });
+    await saveAppState();
+    closePdfTextConverterModal();
+    renderSetlistSelect();
+    renderSongList();
+    openSong(songId);
+    StorageEngine.showToast('✅ Đã chuyển đổi thành Sheet PDF và lưu vào Setlist!');
+  }
+</script>
+</body>
+</html>
