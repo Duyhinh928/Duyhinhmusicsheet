@@ -3780,24 +3780,67 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     if (song.id === activeSongId && song.type === 'chord') renderChordSheetView(song);
   }
 
+  let isDeletingSong = false;
+
   async function deleteSong(songId) {
-    const sl = getCurrentSetlist();
-    const idx = sl.songs.findIndex(s => s.id === songId);
-    if (idx === -1) return;
-    const song = sl.songs[idx];
-    if (!confirm(`Xóa "${song.title}" khỏi Setlist?`)) return;
+    if (isDeletingSong) return;
+    isDeletingSong = true;
+    try {
+      let targetSl = getCurrentSetlist();
+      let idx = targetSl && Array.isArray(targetSl.songs)
+        ? targetSl.songs.findIndex(s => s.id === songId)
+        : -1;
 
-    if (song.fileId) await dbDelete('files', song.fileId);
-    sl.songs.splice(idx, 1);
-    await saveAppState();
-    renderSetlistSelect();
-    renderSongList();
+      if (idx === -1) {
+        for (const candidateSl of Object.values(appState.setlists || {})) {
+          const foundIdx = (candidateSl.songs || []).findIndex(s => s.id === songId);
+          if (foundIdx !== -1) {
+            targetSl = candidateSl;
+            idx = foundIdx;
+            break;
+          }
+        }
+      }
 
-    if (activeSongId === songId) {
-      activeSongId = null;
-      document.getElementById('page-controls').style.display = 'none';
-      document.getElementById('notes-badge').style.display = 'none';
-      document.getElementById('content-wrapper').innerHTML = '<div class="empty-state">Đã xóa bài hát. Chọn bài khác bên danh sách trái.</div>';
+      if (!targetSl || idx === -1) return;
+      const song = targetSl.songs[idx];
+      if (!confirm(`Xóa "${song.title}" khỏi Setlist "${targetSl.name}"?`)) return;
+
+      if (song.fileId) {
+        try { await dbDelete('files', song.fileId); } catch (e) { console.warn('dbDelete fileId:', e); }
+      }
+      if (song.attachedSheet && song.attachedSheet.fileId) {
+        try { await dbDelete('files', song.attachedSheet.fileId); } catch (e) { console.warn('dbDelete attachedSheet:', e); }
+      }
+
+      targetSl.songs.splice(idx, 1);
+
+      // Lưu cục bộ trước và đẩy Cloud nền để không bị kẹt khi xóa bài
+      await saveAppState({ syncCloud: false, touchTimestamp: true });
+      if (typeof sbEnabled !== 'undefined' && sbEnabled && typeof pushStateToSupabase === 'function') {
+        pushStateToSupabase(false).catch((cloudErr) => {
+          console.warn('Lỗi đẩy cập nhật xóa bài lên Cloud:', cloudErr);
+        });
+      }
+
+      renderSetlistSelect();
+      renderSongList();
+
+      if (activeSongId === songId) {
+        activeSongId = null;
+        document.getElementById('page-controls').style.display = 'none';
+        document.getElementById('notes-badge').style.display = 'none';
+        document.getElementById('content-wrapper').innerHTML = '<div class="empty-state">Đã xóa bài hát. Chọn bài khác bên danh sách trái.</div>';
+      }
+
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast(`🗑 Đã xóa "${song.title}" khỏi "${targetSl.name}".`);
+      }
+    } catch (err) {
+      console.error('deleteSong error:', err);
+      alert('Không thể xóa bài hát: ' + (err && err.message ? err.message : err));
+    } finally {
+      isDeletingSong = false;
     }
   }
 
