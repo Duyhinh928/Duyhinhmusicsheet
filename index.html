@@ -543,7 +543,7 @@
         <button type="button" class="web-btn" onclick="openWebInViewer('hac')">🔍 Hợp Âm Chuẩn</button>
       </div>
       <div id="web-viewer-note" style="font-size: 0.72em; color: #90a4ae; margin-top: 5px; line-height: 1.35;">
-        Hiển thị trực tiếp trong khung chính. Nếu trang chặn nhúng (`X-Frame-Options`), bấm nút mở tab riêng trên thanh khung.
+        Tự động mở tìm kiếm Google site: trên tab trình duyệt ngoài (tránh lỗi chặn iframe) & tự copy tên bài hát.
       </div>
     </div>
   </div>
@@ -1114,10 +1114,11 @@
     if (!song) return 'https://www.youtube.com';
     const cleanTitle = (song.title || '')
       .replace(/\.[^/.]+$/, '')
+      .replace(/^\s*\d+[.):\-\s]+/, '')
       .replace(/[_-]+/g, ' ')
       .trim();
     const rhythm = ((song.notes && song.notes.style) || song.chordRhythm || '').trim();
-    const queryText = rhythm ? `${cleanTitle} ${rhythm} beat karaoke` : `${cleanTitle} beat karaoke`;
+    const queryText = rhythm ? `${cleanTitle} ${rhythm}` : cleanTitle;
     return 'https://www.youtube.com/results?search_query=' + encodeURIComponent(queryText.trim());
   }
 
@@ -1144,10 +1145,18 @@
   // ================= TÌM KIẾM HỢP ÂM VIỆT / HỢP ÂM CHUẨN =================
   function getChordSearchUrl(source, query) {
     const q = (query || '').trim();
+    const domain = source === 'hav' ? 'hopamviet.vn' : 'hopamchuan.com';
+    if (q && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(q).catch(() => {});
+    }
+    return q
+      ? 'https://www.google.com/search?q=' + encodeURIComponent(q + ' site:' + domain)
+      : 'https://' + domain;
+  }
+
+  function getDirectChordSiteUrl(source, query) {
+    const q = (query || '').trim();
     if (source === 'hav') {
-      if (q && navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        navigator.clipboard.writeText(q).catch(() => {});
-      }
       return q
         ? 'https://hopamviet.vn/chord/search.html?s=' + encodeURIComponent(q)
         : 'https://hopamviet.vn';
@@ -1155,14 +1164,6 @@
     return q
       ? 'https://hopamchuan.com/search?q=' + encodeURIComponent(q)
       : 'https://hopamchuan.com';
-  }
-
-  function getGoogleFallbackChordUrl(source, query) {
-    const q = (query || '').trim();
-    const domain = source === 'hav' ? 'hopamviet.vn' : 'hopamchuan.com';
-    return q
-      ? 'https://www.google.com/search?igu=1&q=' + encodeURIComponent(q + ' site:' + domain)
-      : 'https://' + domain;
   }
 
   function openChordSourceInNewTab(source) {
@@ -1174,10 +1175,12 @@
   function openWebInViewer(source) {
     const q = document.getElementById('web-search-query').value.trim();
     const siteName = source === 'hav' ? 'Hợp Âm Việt' : 'Hợp Âm Chuẩn';
-    const directUrl = getChordSearchUrl(source, q);
-    const googleUrl = getGoogleFallbackChordUrl(source, q);
-    // hopamviet.vn chặn nhúng iframe trực tiếp (X-Frame-Options) nên dùng Google Search nhúng trong khung + mở tab trực tiếp song song
-    const embedUrl = source === 'hav' ? googleUrl : directUrl;
+    const domain = source === 'hav' ? 'hopamviet.vn' : 'hopamchuan.com';
+    const googleUrl = getChordSearchUrl(source, q);
+    const directUrl = getDirectChordSiteUrl(source, q);
+
+    // Mở thẳng Google site: trên tab trình duyệt ngoài (giống Hợp Âm Chuẩn) để không bao giờ bị lỗi iframe từ chối kết nối
+    window.open(googleUrl, '_blank', 'noopener,noreferrer');
 
     if (isCompactTabletScreen()) {
       toggleSidebar(false);
@@ -1205,19 +1208,32 @@
 
     const wrapper = document.getElementById('content-wrapper');
     const safeTitle = (q || siteName).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeGoogleUrl = googleUrl.replace(/"/g, '&quot;');
     const safeDirectUrl = directUrl.replace(/"/g, '&quot;');
-    const safeEmbedUrl = embedUrl.replace(/"/g, '&quot;');
 
     wrapper.innerHTML = `
       <div class="web-embed-container">
         <div class="web-embed-bar">
-          <span style="color:#ffd54f; font-weight:600;">🌐 ${siteName}: ${safeTitle}</span>
+          <span style="color:#ffd54f; font-weight:600;">🔍 Google site:${domain} — ${safeTitle}</span>
           <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
             <button type="button" class="web-btn" onclick="openChordModal()">🎸 + Lưu Hợp Âm vào Setlist</button>
-            <a class="web-link" style="background:#b86b00;" href="${safeDirectUrl}" target="_blank" rel="noopener noreferrer" title="Mở thẳng trang tìm kiếm trên ${siteName}">↗ Mở thẳng ${siteName}</a>
+            <a class="web-link" style="background:#2b579a;" href="${safeGoogleUrl}" target="_blank" rel="noopener noreferrer">🔍 Mở lại Google (${domain})</a>
+            <a class="web-link" style="background:#b86b00;" href="${safeDirectUrl}" target="_blank" rel="noopener noreferrer">↗ Mở trực tiếp ${siteName}</a>
           </div>
         </div>
-        <iframe class="web-embed-frame" src="${safeEmbedUrl}" referrerpolicy="no-referrer"></iframe>
+        <div style="flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center; gap:14px; background:#141414; color:#e0e0e0;">
+          <div style="font-size:2.4em;">🎸</div>
+          <h3 style="margin:0; color:#ffd54f;">Đã mở tìm kiếm "${safeTitle}" trên tab trình duyệt ngoài</h3>
+          <p style="margin:0; max-width:520px; color:#bdbdbd; line-height:1.55; font-size:0.94em;">
+            Google &amp; <b>${domain}</b> chặn nhúng trong khung iframe nên ứng dụng đã tự động mở tab mới (giống chế độ Hợp Âm Chuẩn) và tự copy sẵn tên bài hát vào bộ nhớ tạm.
+            Sau khi copy lời &amp; hợp âm bên tab đó, bấm nút <b>🎸 + Lưu Hợp Âm vào Setlist</b> để dán và lưu lại vĩnh viễn.
+          </p>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; justify-content:center; margin-top:4px;">
+            <a class="web-link" style="background:#2b579a; padding:10px 16px; font-size:0.92em;" href="${safeGoogleUrl}" target="_blank" rel="noopener noreferrer">🔍 Mở lại Google site:${domain}</a>
+            <a class="web-link" style="background:#b86b00; padding:10px 16px; font-size:0.92em;" href="${safeDirectUrl}" target="_blank" rel="noopener noreferrer">↗ Mở thẳng ${siteName}</a>
+            <button type="button" class="web-btn" style="padding:10px 16px; font-size:0.92em;" onclick="openChordModal()">🎸 Dán &amp; Lưu Hợp Âm</button>
+          </div>
+        </div>
       </div>
     `;
   }
@@ -2103,6 +2119,57 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     });
   }
 
+  function transposeChordText(rawText, semitones) {
+    if (!rawText) return '';
+    if (!semitones) return rawText;
+    const lines = rawText.split(/\r?\n/);
+    return lines.map(line => {
+      if (/\[[A-G][#b]?[^\]]*\]/.test(line)) {
+        return line.replace(/\[([A-G][#b]?[^\]]*)\]/g, (_, ch) => `[${transposeChordName(ch, semitones)}]`);
+      }
+      const trimmed = line.trim();
+      if (trimmed.length > 0 && /^([A-G][#b]?(m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*\s*)+$/.test(trimmed)) {
+        return line.replace(/\b([A-G][#b]?(?:m|maj|min|dim|aug|sus|add|7|9|11|13|6|5|\/[A-G][#b]?)*)\b/g, (m) => transposeChordName(m, semitones));
+      }
+      return line;
+    }).join('\n');
+  }
+
+  async function copyActiveChordSheetToClipboard() {
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find(s => s.id === activeSongId);
+    if (!song || !song.chordText) return;
+
+    const transposedText = transposeChordText(song.chordText, currentTranspose);
+    const transposedKey = song.chordKey ? transposeChordName(song.chordKey, currentTranspose) : '';
+    const headerLines = [song.title || ''];
+    const metaParts = [];
+    if (transposedKey) metaParts.push(`Tông: ${transposedKey} (${currentTranspose >= 0 ? '+' + currentTranspose : currentTranspose})`);
+    if (song.chordRhythm) metaParts.push(`Điệu: ${song.chordRhythm}`);
+    if (metaParts.length) headerLines.push(metaParts.join(' | '));
+    const fullCopyText = headerLines.join('\n') + '\n\n' + transposedText;
+
+    try {
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        await navigator.clipboard.writeText(fullCopyText);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = fullCopyText;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast(`📋 Đã copy lời & hợp âm "${song.title}"${currentTranspose !== 0 ? ` (đã dịch ${currentTranspose > 0 ? '+' + currentTranspose : currentTranspose} tông)` : ''}!`);
+      }
+    } catch (err) {
+      alert('Không thể copy tự động: ' + (err && err.message ? err.message : err));
+    }
+  }
+
   function formatChordSheetHtml(rawText, semitones) {
     const lines = rawText.split(/\r?\n/);
     return lines.map(line => {
@@ -2395,8 +2462,10 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
           <div style="display:flex; gap:5px; flex-wrap:wrap;">
             <button type="button" class="secondary" onclick="switchPdfChordSubView('pdf')">${origLabel}</button>
             <button type="button" class="active-btn" onclick="switchPdfChordSubView('chord')">🎸 Hợp Âm Text</button>
-            <button type="button" class="icon-btn" onclick="changePdfChordTranspose(-1)">♭ -1</button>
-            <button type="button" class="icon-btn" onclick="changePdfChordTranspose(1)">♯ +1</button>
+            <button type="button" class="icon-btn" onclick="changePdfChordTranspose(-1)" title="Hạ 1 nửa cung">♭ -1</button>
+            <button type="button" class="icon-btn" onclick="resetChordTranspose()" title="Về tông gốc (0)">↺ 0</button>
+            <button type="button" class="icon-btn" onclick="changePdfChordTranspose(1)" title="Tăng 1 nửa cung">♯ +1</button>
+            <button type="button" class="web-btn" onclick="copyActiveChordSheetToClipboard()" title="Copy toàn bộ lời và hợp âm theo tông hiện tại">📋 Copy</button>
             <button type="button" class="secondary" onclick="openAttachChordForPdf()">✎ Sửa Hợp Âm</button>
           </div>
         </div>
@@ -2679,9 +2748,11 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
           </div>
           <div style="display:flex; gap:5px; flex-wrap:wrap;">
             ${sheetButtonsHtml}
-            <button class="icon-btn" onclick="changeTranspose(-1)">♭ -1</button>
-            <button class="icon-btn" onclick="changeTranspose(1)">♯ +1</button>
-            <button class="secondary" onclick="editActiveChordSong()">✎ Sửa</button>
+            <button type="button" class="icon-btn" onclick="changeTranspose(-1)" title="Hạ 1 nửa cung">♭ -1</button>
+            <button type="button" class="icon-btn" onclick="resetChordTranspose()" title="Về tông gốc (0)">↺ 0</button>
+            <button type="button" class="icon-btn" onclick="changeTranspose(1)" title="Tăng 1 nửa cung">♯ +1</button>
+            <button type="button" class="web-btn" onclick="copyActiveChordSheetToClipboard()" title="Copy toàn bộ lời và hợp âm theo tông hiện tại">📋 Copy</button>
+            <button type="button" class="secondary" onclick="editActiveChordSong()">✎ Sửa</button>
             <button class="web-btn" onclick="openTxtSplitModalFromActive()">✂️ Tách bài</button>
           </div>
         </div>
@@ -2695,7 +2766,18 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     currentTranspose += delta;
     const sl = getCurrentSetlist();
     const song = sl.songs.find(s => s.id === activeSongId);
-    if (song && (song.type === 'chord' || song.type === 'txt')) renderChordSheetView(song);
+    if (!song) return;
+    if (song.type === 'chord' || song.type === 'txt') renderChordSheetView(song);
+    else if ((song.type === 'pdf' || song.type === 'image') && pdfChordSubView === 'chord') renderPdfAttachedChordView(song);
+  }
+
+  function resetChordTranspose() {
+    currentTranspose = 0;
+    const sl = getCurrentSetlist();
+    const song = sl.songs.find(s => s.id === activeSongId);
+    if (!song) return;
+    if (song.type === 'chord' || song.type === 'txt') renderChordSheetView(song);
+    else if ((song.type === 'pdf' || song.type === 'image') && pdfChordSubView === 'chord') renderPdfAttachedChordView(song);
   }
 
   function editActiveChordSong() {
@@ -4814,9 +4896,9 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     const hasPresetSb = Boolean(DEFAULT_SUPABASE_CONFIG.url && DEFAULT_SUPABASE_CONFIG.url.trim() && DEFAULT_SUPABASE_CONFIG.key && DEFAULT_SUPABASE_CONFIG.key.trim());
     const sl = getCurrentSetlist();
     if (!hasPresetSb && sl.songs.length > 0) {
-      openSong(sl.songs[0].id);
+      await openSong(sl.songs[0].id);
     } else if (hasPresetSb && sl.songs.length > 0 && sl.songs[0].id !== 'song_sample_ai_dua_em_ve') {
-      openSong(sl.songs[0].id);
+      await openSong(sl.songs[0].id);
     } else if (isCompactTabletScreen()) {
       const bd = document.getElementById('sidebar-backdrop');
       if (bd) bd.classList.add('visible');
