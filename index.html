@@ -1694,7 +1694,7 @@
       pageControls.style.display = 'none';
       const blob = new Blob([fileRecord.data], { type: fileRecord.mimeType || 'image/jpeg' });
       currentBlobUrl = URL.createObjectURL(blob);
-      wrapper.innerHTML = `<img class="sheet-img" src="${currentBlobUrl}">`;
+      wrapper.innerHTML = `<img class="sheet-img" src="${currentBlobUrl}" onload="if(typeof attachSheetNoteOverlay==='function') attachSheetNoteOverlay();">`;
     } else if (song.type === 'pdf') {
       const pdfBlob = new Blob([fileRecord.data], { type: 'application/pdf' });
       currentBlobUrl = URL.createObjectURL(pdfBlob);
@@ -1934,7 +1934,7 @@
       }
     }
     updateNotesBadge(song.notes);
-    await saveAppState({ syncCloud: false, silent: true });
+    await saveAppState({ syncCloud: false, silent: true, touchTimestamp: true });
 
     // Tự động đẩy ghi chú lên Cloud sau 1.2 giây ngừng gõ để iPad nhận ngay
     if (sbEnabled) {
@@ -2767,8 +2767,21 @@
         return;
       }
 
-      // Trường hợp 2: Máy này có chỉnh sửa mới hơn Cloud -> Đẩy máy này lên Cloud
-      if (localTs > remoteTs + 1500) {
+      // Trường hợp 1b: Máy này có bài và Cloud cũng có bài nhưng số lượng/nội dung lệch nhau -> Hợp nhất an toàn
+      if (localSongsCount > 0 && remoteSongsCount > 0 && localSongsCount !== remoteSongsCount && Math.abs(localTs - remoteTs) <= 60000) {
+        const keepCfg = appState.supabaseConfig;
+        appState = mergeSetlistsSafely(appState, remoteData);
+        appState.supabaseConfig = keepCfg;
+        await saveAppState({ syncCloud: true, silent: true, touchTimestamp: true });
+        renderSetlistSelect();
+        renderSongList();
+        updateCloudBadge('Đã hợp nhất', '#4caf50');
+        if (showToastMsg) StorageEngine.showToast('☁️ Đã hợp nhất danh sách giữa PC và iPad.');
+        return;
+      }
+
+      // Trường hợp 2: Máy này có bài và chỉnh sửa mới hơn Cloud -> Đẩy máy này lên Cloud
+      if (localSongsCount > 0 && localTs > remoteTs + 1500) {
         await pushStateToSupabase(showToastMsg);
         return;
       }
