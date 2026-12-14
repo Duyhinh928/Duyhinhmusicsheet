@@ -2051,57 +2051,157 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     alert(`Đã tách và lưu thành công ${total} bài hát riêng vào "${sl.name}".`);
   }
 
-  async function saveChordSheet() {
-    const title = document.getElementById('chord-title-input').value.trim() || 'Bài hát chưa đặt tên';
-    const chordKey = document.getElementById('chord-key-input').value.trim();
-    const chordRhythm = document.getElementById('chord-rhythm-input').value.trim();
-    const chordText = document.getElementById('chord-content-input').value;
+  let isSavingChordSheet = false;
 
-    if (!chordText.trim()) {
-      alert('Vui lòng dán nội dung lời và hợp âm!');
-      return;
+  async function saveChordSheet() {
+    if (isSavingChordSheet) return;
+    isSavingChordSheet = true;
+
+    const modalBox = document.querySelector('#chord-modal .modal-box');
+    const saveBtns = modalBox ? Array.from(modalBox.querySelectorAll('button')) : [];
+    const saveBtn = saveBtns.find(b => (b.textContent || '').includes('Lưu vào Setlist'));
+    const prevBtnText = saveBtn ? saveBtn.textContent : '';
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '⏳ Đang lưu...';
     }
 
-    const sl = getCurrentSetlist();
-    let targetId = editingChordSongId;
+    try {
+      const titleInput = document.getElementById('chord-title-input');
+      const keyInput = document.getElementById('chord-key-input');
+      const rhythmInput = document.getElementById('chord-rhythm-input');
+      const contentInput = document.getElementById('chord-content-input');
 
-    if (editingChordSongId) {
-      const existing = sl.songs.find(s => s.id === editingChordSongId);
-      if (existing) {
-        existing.title = title;
-        existing.chordKey = chordKey;
-        existing.chordRhythm = chordRhythm;
-        existing.chordText = chordText;
-        if (existing.type === 'txt' && existing.fileId) {
-          const enc = new TextEncoder().encode(chordText);
-          await dbPut('files', existing.fileId, { data: enc.buffer, mimeType: 'text/plain' });
-          if (typeof sbEnabled !== 'undefined' && sbEnabled) {
-            await uploadFileToSupabaseStorage(existing.fileId, enc.buffer, 'text/plain', 'txt');
+      const title = (titleInput && titleInput.value ? titleInput.value.trim() : '') || 'Bài hát chưa đặt tên';
+      const chordKey = keyInput && keyInput.value ? keyInput.value.trim() : '';
+      const chordRhythm = rhythmInput && rhythmInput.value ? rhythmInput.value.trim() : '';
+      const chordText = contentInput ? contentInput.value : '';
+
+      if (!chordText.trim()) {
+        alert('Vui lòng dán nội dung lời và hợp âm!');
+        return;
+      }
+
+      if (typeof ensureSetlistGroupsInitialized === 'function') {
+        ensureSetlistGroupsInitialized();
+      }
+      const sl = getCurrentSetlist();
+      if (!sl || !Array.isArray(sl.songs)) {
+        throw new Error('Không tìm thấy Setlist hiện tại để lưu bài hát.');
+      }
+
+      let targetId = editingChordSongId;
+      const savedEditId = editingChordSongId;
+
+      if (savedEditId) {
+        let existing = sl.songs.find(s => s.id === savedEditId);
+        let foundInSetlist = sl;
+        if (!existing) {
+          for (const candidateSl of Object.values(appState.setlists || {})) {
+            const match = (candidateSl.songs || []).find(s => s.id === savedEditId);
+            if (match) {
+              existing = match;
+              foundInSetlist = candidateSl;
+              break;
+            }
           }
         }
-        if (existing.type === 'pdf' || existing.type === 'image') {
-          pdfChordSubView = 'chord';
+        if (existing) {
+          existing.title = title;
+          existing.chordKey = chordKey;
+          existing.chordRhythm = chordRhythm;
+          existing.chordText = chordText;
+          existing.notes = existing.notes || { style: '', bank: '', reg: '', tempo: '', memo: '' };
+          if (chordRhythm) existing.notes.style = chordRhythm;
+          if (chordKey) {
+            const curMemo = existing.notes.memo || '';
+            if (!/tông\s*:/i.test(curMemo)) {
+              existing.notes.memo = curMemo ? `${curMemo} | Tông: ${chordKey}` : `Tông: ${chordKey}`;
+            }
+          }
+          if (existing.type === 'txt' && existing.fileId) {
+            const enc = new TextEncoder().encode(chordText);
+            await dbPut('files', existing.fileId, { data: enc.buffer, mimeType: 'text/plain' });
+            if (typeof sbEnabled !== 'undefined' && sbEnabled && typeof uploadFileToSupabaseStorage === 'function') {
+              try {
+                await uploadFileToSupabaseStorage(existing.fileId, enc.buffer, 'text/plain', 'txt');
+              } catch (upErr) {
+                console.warn('Bỏ qua lỗi upload file TXT tạm thời:', upErr);
+              }
+            }
+          }
+          if (existing.type === 'pdf' || existing.type === 'image') {
+            pdfChordSubView = 'chord';
+          }
+          if (foundInSetlist && foundInSetlist.id) {
+            appState.currentSetlistId = foundInSetlist.id;
+          }
+        } else {
+          targetId = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+          sl.songs.push({
+            id: targetId,
+            title,
+            type: 'chord',
+            chordKey,
+            chordRhythm,
+            chordText,
+            midi: null,
+            notes: {
+              style: chordRhythm,
+              bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '',
+              reg: '',
+              tempo: '',
+              memo: chordKey ? `Tông: ${chordKey}` : ''
+            }
+          });
         }
+      } else {
+        targetId = 'song_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+        sl.songs.push({
+          id: targetId,
+          title,
+          type: 'chord',
+          chordKey,
+          chordRhythm,
+          chordText,
+          midi: null,
+          notes: {
+            style: chordRhythm,
+            bank: sl.name !== 'Setlist Mặc Định' ? sl.name : '',
+            reg: '',
+            tempo: '',
+            memo: chordKey ? `Tông: ${chordKey}` : ''
+          }
+        });
       }
-    } else {
-      targetId = 'song_' + Date.now();
-      sl.songs.push({
-        id: targetId,
-        title,
-        type: 'chord',
-        chordKey,
-        chordRhythm,
-        chordText,
-        midi: null,
-        notes: { style: chordRhythm, bank: '', reg: '', tempo: '', memo: chordKey ? `Tông: ${chordKey}` : '' }
-      });
-    }
 
-    await saveAppState();
-    closeChordModal();
-    renderSetlistSelect();
-    renderSongList();
-    if (targetId) openSong(targetId);
+      // Lưu cục bộ trước và đồng bộ Cloud an toàn (không chặn hoặc làm hỏng luồng nếu Cloud lỗi)
+      await saveAppState({ syncCloud: false, touchTimestamp: true });
+      if (typeof sbEnabled !== 'undefined' && sbEnabled && typeof pushStateToSupabase === 'function') {
+        pushStateToSupabase(false).catch((cloudErr) => {
+          console.warn('Lỗi đẩy hợp âm lên Cloud:', cloudErr);
+        });
+      }
+
+      closeChordModal();
+      renderSetlistSelect();
+      renderSongList();
+      if (targetId) {
+        await openSong(targetId, 'chord');
+      }
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast(`✅ Đã lưu hợp âm "${title}" vào Setlist "${sl.name}"!`);
+      }
+    } catch (err) {
+      console.error('saveChordSheet error:', err);
+      alert('Không thể lưu hợp âm: ' + (err && err.message ? err.message : err));
+    } finally {
+      isSavingChordSheet = false;
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = prevBtnText || '💾 Lưu vào Setlist';
+      }
+    }
   }
 
   // Dịch tông hợp âm (Transpose)
