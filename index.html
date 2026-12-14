@@ -656,6 +656,7 @@
     <div class="topbar-group">
       <button class="secondary" onclick="toggleSidebar()">☰ Danh sách</button>
       <button id="notes-toggle-btn" class="secondary" onclick="toggleNotesPanel()">📝 Ghi chú Genos2</button>
+      <button type="button" id="topbar-favorit-btn" style="background:#b86b00; color:#fff;" onclick="openQuickFavoritSetlistModal()" title="Lưu bài đang mở vào một hoặc nhiều Setlist / Favorit">⭐ Favorit</button>
       <button type="button" class="web-btn" id="topbar-sync-btn" onclick="syncNowSmart()" title="Đồng bộ nhanh PC ↔ iPad">☁️ Sync</button>
     </div>
 
@@ -5102,36 +5103,11 @@ Setlist gốc trên máy bạn vẫn giữ nguyên.`);
   }
 
   async function quickAddSongToFavorit(sourceSetlistId, songId) {
-    const sourceSl = appState.setlists[sourceSetlistId] || getCurrentSetlist();
-    if (!sourceSl) return;
-    const song = (sourceSl.songs || []).find(s => s.id === songId);
-    if (!song) return;
-
-    const favLists = ensureDefaultSingerFavoritSetlist();
-    // Ưu tiên Setlist Favorit đang chọn nếu user đang ở trong nhóm Favorit, ngược lại lấy Setlist Favorit đầu tiên
-    const curSl = getCurrentSetlist();
-    const targetFavSl = (curSl && (curSl.group === FAVORIT_GROUP_NAME || (curSl.name || '').toLowerCase().includes('favorit')))
-      ? curSl
-      : favLists[0];
-
-    if (isDuplicateSongInSetlist(targetFavSl, song)) {
-      alert(`Bài "${song.title}" đã có sẵn trong "${targetFavSl.name}".`);
-      return;
-    }
-
-    const cloned = cloneSongEntryForFavorit(song, sourceSl.name);
-    targetFavSl.songs.push(cloned);
-    await saveAppState();
-    renderSetlistSelect();
-    alert(`⭐ Đã bỏ bài "${song.title}" vào "${targetFavSl.name}" (${targetFavSl.songs.length} bài).`);
+    openQuickFavoritSetlistModal(sourceSetlistId, songId);
   }
 
   async function quickAddActiveSongToFavorit() {
-    if (!activeSongId) {
-      openSingerFavoritPickerModal();
-      return;
-    }
-    await quickAddSongToFavorit(appState.currentSetlistId, activeSongId);
+    openQuickFavoritSetlistModal();
   }
 
   function openSingerFavoritPickerModal() {
@@ -5592,6 +5568,202 @@ Setlist gốc trên máy bạn vẫn giữ nguyên.`);
     }
     return _origQuickAddSongToFavorit(sourceSetlistId, songId);
   };
+</script>
+
+<!-- MODAL CHỌN DANH SÁCH FAVORIT / SETLIST CHO BÀI ĐANG MỞ -->
+<div id="quick-favorit-modal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.82); z-index:125; align-items:center; justify-content:center; padding:16px;">
+  <div class="modal-box" style="max-width:460px; background:#1e1e1e; border:1px solid #3c3c3c; border-radius:14px; padding:18px; gap:12px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+      <h3 style="margin:0; color:#ffd54f; font-size:1.25em; display:flex; align-items:center; gap:8px;">⭐ Chọn danh sách Favorit</h3>
+      <button type="button" class="danger" style="min-width:34px; min-height:34px; border-radius:8px;" onclick="closeQuickFavoritSetlistModal()">✕</button>
+    </div>
+
+    <div id="qf-active-song-label" style="font-size:0.88em; color:#bdbdbd; margin-top:-4px;">
+      Bài đang mở: <b style="color:#fff;">--</b>
+    </div>
+
+    <div id="qf-setlists-checklist" style="max-height:280px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding-right:2px;"></div>
+
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input type="text" id="qf-new-favorit-name" placeholder="Tên danh sách Favorit mới..." style="flex:1; padding:10px 12px; font-size:0.92em; background:#141414; color:#fff; border:1px solid #444; border-radius:8px;" onkeydown="if(event.key==='Enter'){ event.preventDefault(); createNewQuickFavoritSetlist(); }">
+      <button type="button" class="web-btn" style="padding:10px 14px; border-radius:8px; font-weight:700;" onclick="createNewQuickFavoritSetlist()">+ Tạo</button>
+    </div>
+
+    <button type="button" class="web-btn" style="width:100%; padding:11px; border-radius:8px; font-size:0.98em; font-weight:700; justify-content:center;" onclick="saveQuickFavoritSetlistsSelection()">✓ Xong</button>
+  </div>
+</div>
+
+<script>
+  let qfTargetSongRef = null; // { setlistId, songId }
+  let qfCheckedSetlistIds = new Set();
+
+  function resolveSongForQuickFavorit(explicitSetlistId = null, explicitSongId = null) {
+    const slId = explicitSetlistId || appState.currentSetlistId;
+    const sId = explicitSongId || activeSongId;
+    if (!slId || !sId) return null;
+    const sl = appState.setlists[slId];
+    if (!sl || !Array.isArray(sl.songs)) return null;
+    const song = sl.songs.find(s => s.id === sId);
+    if (!song) return null;
+    return { setlistId: sl.id, setlistName: sl.name, song };
+  }
+
+  function openQuickFavoritSetlistModal(explicitSetlistId = null, explicitSongId = null) {
+    const ref = resolveSongForQuickFavorit(explicitSetlistId, explicitSongId);
+    if (!ref) {
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast('⚠️ Hãy mở một bài hát trước để thêm vào Favorit / Setlist!', 'warn');
+      } else {
+        alert('Hãy mở một bài hát trước để thêm vào Favorit / Setlist!');
+      }
+      return;
+    }
+
+    qfTargetSongRef = { setlistId: ref.setlistId, songId: ref.song.id };
+    qfCheckedSetlistIds = new Set();
+
+    // Tự động tích sẵn những Setlist đã có bài này
+    Object.values(appState.setlists || {}).forEach(sl => {
+      if (isDuplicateSongInSetlist(sl, ref.song)) {
+        qfCheckedSetlistIds.add(sl.id);
+      }
+    });
+
+    const labelEl = document.getElementById('qf-active-song-label');
+    if (labelEl) {
+      labelEl.innerHTML = `Bài đang mở: <b style="color:#fff;">${escapeGroupHtml(ref.song.title || 'Chưa đặt tên')}</b>`;
+    }
+
+    const newInp = document.getElementById('qf-new-favorit-name');
+    if (newInp) newInp.value = '';
+
+    renderQuickFavoritSetlistsList();
+    const modal = document.getElementById('quick-favorit-modal');
+    if (modal) modal.style.display = 'flex';
+  }
+
+  function closeQuickFavoritSetlistModal() {
+    const modal = document.getElementById('quick-favorit-modal');
+    if (modal) modal.style.display = 'none';
+    qfTargetSongRef = null;
+  }
+
+  function renderQuickFavoritSetlistsList() {
+    const container = document.getElementById('qf-setlists-checklist');
+    if (!container) return;
+
+    const allLists = Object.values(appState.setlists || {});
+    if (!allLists.length) {
+      container.innerHTML = '<div style="color:#888; text-align:center; padding:12px;">Chưa có Setlist nào.</div>';
+      return;
+    }
+
+    container.innerHTML = allLists.map(sl => {
+      const isChecked = qfCheckedSetlistIds.has(sl.id);
+      const count = Array.isArray(sl.songs) ? sl.songs.length : 0;
+      const safeName = escapeGroupHtml(sl.name || 'Setlist');
+      return `
+        <label style="display:flex; align-items:center; gap:12px; padding:12px 14px; background:${isChecked ? '#1d2b2a' : '#181818'}; border:1px solid ${isChecked ? '#00897b' : '#333'}; border-radius:9px; cursor:pointer; font-size:0.96em; transition:background 0.15s, border-color 0.15s;">
+          <input type="checkbox" ${isChecked ? 'checked' : ''} onchange="onToggleQuickFavoritSetlist('${escapeGroupHtml(sl.id)}', this.checked)" style="width:20px; height:20px; accent-color:#00897b; cursor:pointer; flex-shrink:0;">
+          <span style="flex:1; font-weight:700; color:#fff; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${safeName} (${count})</span>
+        </label>
+      `;
+    }).join('');
+  }
+
+  function onToggleQuickFavoritSetlist(slId, checked) {
+    if (checked) qfCheckedSetlistIds.add(slId);
+    else qfCheckedSetlistIds.delete(slId);
+    renderQuickFavoritSetlistsList();
+  }
+
+  async function createNewQuickFavoritSetlist() {
+    const inp = document.getElementById('qf-new-favorit-name');
+    const rawName = inp ? inp.value.trim() : '';
+    if (!rawName) {
+      if (inp) inp.focus();
+      return;
+    }
+
+    ensureSetlistGroupsInitialized();
+    const isFavName = rawName.toLowerCase().includes('favorit');
+    const finalName = isFavName ? rawName : `🎤 Favorit - ${rawName}`;
+    const targetGroup = isFavName ? FAVORIT_GROUP_NAME : (
+      (activeSetlistGroupFilter && activeSetlistGroupFilter !== '__all__')
+        ? activeSetlistGroupFilter
+        : FAVORIT_GROUP_NAME
+    );
+
+    if (!appState.setlistGroups.includes(targetGroup)) {
+      appState.setlistGroups.push(targetGroup);
+    }
+
+    const newId = 'sl_fav_' + Date.now();
+    appState.setlists[newId] = {
+      id: newId,
+      name: finalName,
+      group: targetGroup,
+      songs: []
+    };
+
+    qfCheckedSetlistIds.add(newId);
+    if (inp) inp.value = '';
+
+    await saveAppState();
+    renderSetlistSelect();
+    renderQuickFavoritSetlistsList();
+  }
+
+  async function saveQuickFavoritSetlistsSelection() {
+    if (!qfTargetSongRef) {
+      closeQuickFavoritSetlistModal();
+      return;
+    }
+
+    const ref = resolveSongForQuickFavorit(qfTargetSongRef.setlistId, qfTargetSongRef.songId);
+    if (!ref) {
+      closeQuickFavoritSetlistModal();
+      return;
+    }
+
+    let addedToNames = [];
+    let removedFromNames = [];
+
+    Object.values(appState.setlists || {}).forEach(sl => {
+      const shouldHave = qfCheckedSetlistIds.has(sl.id);
+      const alreadyHas = isDuplicateSongInSetlist(sl, ref.song);
+
+      if (shouldHave && !alreadyHas) {
+        const cloned = cloneSongEntryForFavorit(ref.song, ref.setlistName);
+        sl.songs.push(cloned);
+        addedToNames.push(sl.name);
+      } else if (!shouldHave && alreadyHas) {
+        const normTitle = normalizeSearchText(ref.song.title || '').trim();
+        const beforeLen = sl.songs.length;
+        sl.songs = sl.songs.filter(s => !(
+          (ref.song.fileId && s.fileId === ref.song.fileId) ||
+          (normTitle && normalizeSearchText(s.title || '').trim() === normTitle && s.type === ref.song.type)
+        ));
+        if (sl.songs.length < beforeLen) {
+          removedFromNames.push(sl.name);
+        }
+      }
+    });
+
+    await saveAppState();
+    renderSetlistSelect();
+    renderSongList();
+    closeQuickFavoritSetlistModal();
+
+    if (addedToNames.length > 0 || removedFromNames.length > 0) {
+      const parts = [];
+      if (addedToNames.length > 0) parts.push(`⭐ Đã lưu "${ref.song.title}" vào: ${addedToNames.join(', ')}`);
+      if (removedFromNames.length > 0) parts.push(`Đã gỡ khỏi: ${removedFromNames.join(', ')}`);
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast(parts.join(' • '));
+      }
+    }
+  }
 </script>
 </body>
 </html>
