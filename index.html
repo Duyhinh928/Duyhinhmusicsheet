@@ -3856,61 +3856,80 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
     return btoa(binary);
   }
 
+  let isExportingBackup = false;
+
   async function exportBackup() {
+    if (isExportingBackup) return;
+    isExportingBackup = true;
+    const statusEl = document.getElementById('midi-status-text');
+    const prevStatus = statusEl ? statusEl.textContent : '';
+    const prevColor = statusEl ? statusEl.style.color : '';
+
     try {
       const cleanState = JSON.parse(JSON.stringify(appState));
-      const exportData = { appState: cleanState, files: {} };
-      const processedIds = new Set();
+      const fileTargets = [];
+      const seenTargets = new Set();
 
       for (const sl of Object.values(cleanState.setlists || {})) {
         for (const s of (sl.songs || [])) {
-          const fileTargets = [];
-          if (s.fileId) fileTargets.push({ fileId: s.fileId, type: s.type, cloudPath: s.cloudPath });
-          if (s.attachedSheet && s.attachedSheet.fileId) {
+          if (s.fileId && !seenTargets.has(s.fileId)) {
+            seenTargets.add(s.fileId);
+            fileTargets.push({ fileId: s.fileId, type: s.type, cloudPath: s.cloudPath });
+          }
+          if (s.attachedSheet && s.attachedSheet.fileId && !seenTargets.has(s.attachedSheet.fileId)) {
+            seenTargets.add(s.attachedSheet.fileId);
             fileTargets.push({
               fileId: s.attachedSheet.fileId,
               type: s.attachedSheet.type,
               cloudPath: s.attachedSheet.cloudPath
             });
           }
-          for (const ft of fileTargets) {
-            if (ft.fileId && !processedIds.has(ft.fileId)) {
-              processedIds.add(ft.fileId);
-              let rec = null;
-              try { rec = await dbGet('files', ft.fileId); } catch (e) {}
-              if ((!rec || !rec.data) && typeof sbEnabled !== 'undefined' && sbEnabled) {
-                try { rec = await downloadFileFromSupabaseStorage(ft); } catch (e) {}
-              }
-              if (rec && rec.data) {
-                const rawBuf = rec.data instanceof ArrayBuffer
-                  ? rec.data
-                  : (rec.data.buffer ? rec.data.buffer.slice(rec.data.byteOffset, rec.data.byteOffset + rec.data.byteLength) : new Uint8Array(rec.data).buffer);
-                exportData.files[ft.fileId] = {
-                  mimeType: rec.mimeType || 'application/octet-stream',
-                  base64: arrayBufferToBase64Chunked(rawBuf)
-                };
-              }
-            }
+        }
+      }
+
+      const blobParts = ['{"appState":' + JSON.stringify(cleanState) + ',"files":{'];
+      let wroteAnyFile = false;
+
+      for (let i = 0; i < fileTargets.length; i++) {
+        const ft = fileTargets[i];
+        if (statusEl) {
+          statusEl.textContent = `⏳ Đang xuất dữ liệu (${i + 1}/${fileTargets.length} file)...`;
+          statusEl.style.color = '#ffd54f';
+        }
+
+        let rec = null;
+        try { rec = await dbGet('files', ft.fileId); } catch (e) {}
+        if ((!rec || !rec.data) && typeof sbEnabled !== 'undefined' && sbEnabled) {
+          try { rec = await downloadFileFromSupabaseStorage(ft); } catch (e) {}
+        }
+
+        if (rec && rec.data) {
+          const rawBuf = rec.data instanceof ArrayBuffer
+            ? rec.data
+            : (rec.data.buffer ? rec.data.buffer.slice(rec.data.byteOffset, rec.data.byteOffset + rec.data.byteLength) : new Uint8Array(rec.data).buffer);
+          const mimeType = rec.mimeType || 'application/octet-stream';
+          const b64 = arrayBufferToBase64Chunked(rawBuf);
+
+          if (wroteAnyFile) blobParts.push(',');
+          blobParts.push(JSON.stringify(ft.fileId) + ':{"mimeType":' + JSON.stringify(mimeType) + ',"base64":"');
+          const strChunk = 0x40000;
+          for (let pos = 0; pos < b64.length; pos += strChunk) {
+            blobParts.push(b64.slice(pos, pos + strChunk));
           }
+          blobParts.push('"}');
+          wroteAnyFile = true;
+        }
+
+        if (i % 4 === 3) {
+          await new Promise((r) => setTimeout(r, 0));
         }
       }
 
-      const blobParts = [];
-      blobParts.push('{"appState":' + JSON.stringify(cleanState) + ',"files":{');
-
-      const fileEntries = Object.entries(exportData.files || {});
-      for (let i = 0; i < fileEntries.length; i++) {
-        const [fId, fObj] = fileEntries[i];
-        if (i > 0) blobParts.push(',');
-        blobParts.push(JSON.stringify(fId) + ':{"mimeType":' + JSON.stringify(fObj.mimeType) + ',"base64":"');
-        const b64 = fObj.base64 || '';
-        const strChunk = 0x40000;
-        for (let pos = 0; pos < b64.length; pos += strChunk) {
-          blobParts.push(b64.slice(pos, pos + strChunk));
-        }
-        blobParts.push('"}');
-      }
       blobParts.push('}}');
+
+      if (statusEl) {
+        statusEl.textContent = '⏳ Đang tạo file sao lưu .json...';
+      }
 
       const blob = new Blob(blobParts, { type: 'application/json' });
       const fileName = `Genos2_Notenpult_Backup_${new Date().toISOString().slice(0, 10)}.json`;
@@ -3926,9 +3945,19 @@ Các Setlist thuộc nhóm này sẽ tự động chuyển về "${fallbackGroup
         document.body.removeChild(a);
         URL.revokeObjectURL(url);
       }, 6000);
+
+      if (typeof StorageEngine !== 'undefined' && StorageEngine.showToast) {
+        StorageEngine.showToast(`💾 Đã xuất sao lưu (${fileTargets.length} file).`);
+      }
     } catch (err) {
       console.error('Export error:', err);
       alert('Lỗi khi xuất file sao lưu: ' + (err && err.message ? err.message : err));
+    } finally {
+      isExportingBackup = false;
+      if (statusEl) {
+        statusEl.textContent = prevStatus || 'Sẵn sàng kết nối MIDI';
+        statusEl.style.color = prevColor || '#4caf50';
+      }
     }
   }
 
